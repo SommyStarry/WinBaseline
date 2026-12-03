@@ -54,4 +54,6 @@ Invoke-Pester .\tests     # Pester 3.4, shipped with Windows PowerShell 5.1
 
 ## Licensing
 
+The code in this repository is released under the [MIT License](LICENSE).
+
 The baselines and LGPO are Microsoft's and are subject to Microsoft's terms. They are downloaded by the user and not redistributed here. This project is not affiliated with Microsoft.
