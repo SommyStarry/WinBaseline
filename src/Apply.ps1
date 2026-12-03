@@ -72,7 +72,7 @@ function Backup-WBState {
 
     [pscustomobject]@{
         Created         = (Get-Date).ToString('s')
-        User            = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        User            = Get-WBUserSid
         Folders         = @($folders)
         Registry        = @($registry)
         Templates       = @($templates)
@@ -162,8 +162,8 @@ function Restore-WBState {
     )
     if (-not (Test-WBAdmin)) { throw 'Administrator rights are required.' }
     $state = Get-Content (Join-Path $BackupPath 'state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($state.User -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
-        throw 'This backup was made by another user. User settings can only be restored by the same user.'
+    if ($state.User -ne (Get-WBUserSid)) {
+        throw 'This backup belongs to another Windows user. Sign in as that user to restore it.'
     }
     if (-not $PSCmdlet.ShouldProcess($env:COMPUTERNAME, "Restore state from $($state.Created)")) { return }
     $failed = New-Object System.Collections.Generic.List[string]
@@ -200,7 +200,7 @@ function Restore-WBState {
     & $OnProgress 'Restoring registry values'
     foreach ($r in $state.Registry) {
         & $step "$($r.Key)\$($r.Name)" {
-            $hive = if ($r.Scope -eq 'User') { [Microsoft.Win32.Registry]::CurrentUser } else { [Microsoft.Win32.Registry]::LocalMachine }
+            $location = Resolve-WBRegistryKey $r.Scope $r.Key
             if ($r.Exists) {
                 $kind = [Microsoft.Win32.RegistryValueKind]$r.Type
                 $value = switch ($r.Type) {
@@ -210,10 +210,10 @@ function Restore-WBState {
                     'Binary' { , [byte[]]@($r.Value) }
                     default { [string]$r.Value }
                 }
-                $handle = $hive.CreateSubKey($r.Key)
+                $handle = $location.Hive.CreateSubKey($location.Path)
                 try { $handle.SetValue($r.Name, $value, $kind) } finally { $handle.Close() }
             } elseif ((Get-WBRegistryValue $r.Scope $r.Key $r.Name).Exists) {
-                $handle = $hive.OpenSubKey($r.Key, $true)
+                $handle = $location.Hive.OpenSubKey($location.Path, $true)
                 try { $handle.DeleteValue($r.Name) } finally { $handle.Close() }
             }
         }

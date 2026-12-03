@@ -2,8 +2,8 @@
 
 function Get-WBRegistryValue {
     param([string]$Scope, [string]$Key, [string]$Name)
-    $hive = if ($Scope -eq 'User') { [Microsoft.Win32.Registry]::CurrentUser } else { [Microsoft.Win32.Registry]::LocalMachine }
-    $handle = $hive.OpenSubKey($Key)
+    $location = Resolve-WBRegistryKey $Scope $Key
+    $handle = $location.Hive.OpenSubKey($location.Path)
     if (-not $handle) { return [pscustomobject]@{ Exists = $false; Type = $null; Value = $null } }
     try {
         if ($handle.GetValueNames() -notcontains $Name) { return [pscustomobject]@{ Exists = $false; Type = $null; Value = $null } }
@@ -101,7 +101,7 @@ function Test-WBCompliance {
     Compares this machine with a Microsoft security baseline. Changes nothing.
     .DESCRIPTION
     Account policy, user rights and audit settings need elevation; without it they are reported as Unknown.
-    User-scope settings are checked for the current user only.
+    User-scope settings are checked for the signed-in user only.
     #>
     [CmdletBinding()]
     param(
@@ -117,11 +117,12 @@ function Test-WBCompliance {
 function Export-WBReport {
     param([Parameter(Mandatory)][object[]]$Result, [Parameter(Mandatory)][string]$Path)
     if ([IO.Path]::GetExtension($Path) -eq '.csv') {
-        $Result | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
+        # The module does not inherit the caller's ErrorActionPreference: a failed write must not look like success.
+        $Result | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
         return
     }
     $style = '<style>body{font-family:Segoe UI,sans-serif}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px;font-size:13px}</style>'
     $summary = ($Result | Group-Object Status | ForEach-Object { "$($_.Name): $($_.Count)" }) -join ', '
     $Result | ConvertTo-Html -Head "<meta charset='utf-8'><title>WinBaseline report</title>$style" -PreContent "<h2>WinBaseline report</h2><p>$summary</p>" |
-        Set-Content -LiteralPath $Path -Encoding UTF8
+        Set-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop
 }

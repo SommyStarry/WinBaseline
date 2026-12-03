@@ -58,11 +58,12 @@ Standard users may run programs from Windows and Program Files (without the know
 - The baseline is strict: 14-character passwords, account lockout, restrictions on elevation and remote access.
 - It enables **Credential Guard and LSA protection with UEFI lock** (`LsaCfgFlags=1`, `RunAsPPL=1`). Restoring the registry does **not** turn these off; follow Microsoft's documented removal procedure.
 - It is written for managed computers. On a domain member, domain GPOs take precedence.
+- It turns on **Administrator protection** (`TypeOfAdminApprovalMode=2`). After the reboot, elevated programs run under a separate system-managed account (`ADMIN_<name>`) with its own Desktop, Documents and `HKCU`. WinBaseline still checks, backs up and restores the signed-in user's settings, and saves reports to that user's Desktop by default.
 - A reboot is required.
 
 ## Limits
 
-- User settings are applied to, checked for and restored for the current user's view only. Other existing profiles may keep values after a restore.
+- User settings are applied to, checked for and restored for the signed-in user's view only. Other existing profiles may keep values after a restore.
 - Restore does not unregister anything Windows created on its own in response to the policies (for example BitLocker or Credential Guard state).
 - Without elevation, account policy, user rights and audit settings are reported as unknown.
 - Exploit Protection XML and Windows 10 / Server baselines are not handled.

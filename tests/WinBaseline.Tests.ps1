@@ -57,6 +57,30 @@ InModuleScope WinBaseline {
         }
     }
 
+    Describe 'Signed-in user' {
+        It 'reads user-scope settings from that user hive, not from HKCU of the process' {
+            Mock Get-WBUserSid { 'S-1-5-21-1-2-3-1000' }
+            $location = Resolve-WBRegistryKey 'User' 'Software\X'
+            $location.Hive.Name | Should Be 'HKEY_USERS'
+            $location.Path | Should Be 'S-1-5-21-1-2-3-1000\Software\X'
+        }
+        It 'keeps computer settings in HKLM' {
+            (Resolve-WBRegistryKey 'Computer' 'SOFTWARE\X').Hive.Name | Should Be 'HKEY_LOCAL_MACHINE'
+        }
+        It 'finds the Desktop of the signed-in user' {
+            Get-WBUserDesktop | Should Be ([Environment]::GetFolderPath('Desktop'))
+        }
+    }
+
+    Describe 'Report' {
+        It 'throws when the file cannot be written' {
+            $result = [pscustomobject]@{ Status = 'Pass' }
+            $folder = Join-Path $TestDrive 'folder.html'
+            New-Item -ItemType Directory $folder | Out-Null
+            { Export-WBReport -Result $result -Path $folder } | Should Throw
+        }
+    }
+
     Describe 'Native commands' {
         It 'throws on a non-zero exit code' {
             { Invoke-WBNative cmd.exe @('/c', 'exit 3') } | Should Throw

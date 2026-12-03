@@ -160,7 +160,13 @@ $btnReport.add_Click({
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
     $dialog.Filter = 'HTML (*.html)|*.html|CSV (*.csv)|*.csv'
     $dialog.FileName = "WinBaseline-$env:COMPUTERNAME-$(Get-Date -Format 'yyyyMMdd-HHmm')"
-    if ($dialog.ShowDialog($form) -eq 'OK') { Invoke-Guarded { Export-WBReport -Result $script:Results -Path $dialog.FileName } }
+    $dialog.InitialDirectory = Get-WBUserDesktop
+    if ($dialog.ShowDialog($form) -eq 'OK') {
+        Invoke-Guarded {
+            Export-WBReport -Result $script:Results -Path $dialog.FileName
+            Write-Log ($L.saved -f $dialog.FileName)
+        }
+    }
 })
 $btnElevate.add_Click({
     try {

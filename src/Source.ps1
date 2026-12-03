@@ -5,6 +5,36 @@ function Test-WBAdmin {
     (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# SID of the person signed in to this session. With Administrator protection (which the Microsoft baseline
+# turns on) an elevated process runs as a separate system-managed account with its own HKCU and folders.
+function Get-WBUserSid {
+    if (-not $script:UserSid) {
+        $session = (Get-Process -Id $PID).SessionId
+        $shell = Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$session" | Select-Object -First 1
+        $sid = if ($shell) { (Invoke-CimMethod -InputObject $shell -MethodName GetOwnerSid).Sid }
+        # No shell in the session (a service or remote run): the current account is the only candidate.
+        $script:UserSid = if ($sid) { $sid } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    }
+    $script:UserSid
+}
+
+# Hive and path for a policy setting: user-scope values belong to the signed-in person.
+function Resolve-WBRegistryKey {
+    param([string]$Scope, [string]$Key)
+    if ($Scope -eq 'User') { [pscustomobject]@{ Hive = [Microsoft.Win32.Registry]::Users; Path = "$(Get-WBUserSid)\$Key" } }
+    else { [pscustomobject]@{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Path = $Key } }
+}
+
+# Desktop of the signed-in person, which is not the elevated account's Desktop under Administrator protection.
+function Get-WBUserDesktop {
+    $sid = Get-WBUserSid
+    $userProfile = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction SilentlyContinue).ProfileImagePath
+    if (-not $userProfile) { return [Environment]::GetFolderPath('Desktop') }
+    $folder = (Get-WBRegistryValue 'User' 'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' 'Desktop').Value
+    if (-not $folder) { return Join-Path $userProfile 'Desktop' }
+    [Environment]::ExpandEnvironmentVariables(($folder -ireplace '%USERPROFILE%', $userProfile))
+}
+
 function Get-WBDataRoot {
     # The override exists for tests and read-only use; an elevated process always uses ProgramData.
     if ($env:WINBASELINE_DATA -and -not (Test-WBAdmin)) { return $env:WINBASELINE_DATA }
