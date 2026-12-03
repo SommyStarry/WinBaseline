@@ -76,3 +76,25 @@ InModuleScope WinBaseline {
         }
     }
 }
+
+Describe 'Optional AppLocker policy' {
+    $audit = Join-Path $TestDrive 'audit.xml'
+    $enforce = Join-Path $TestDrive 'enforce.xml'
+    Get-WBAppLockerXml | Set-Content $audit -Encoding UTF8
+    Get-WBAppLockerXml -Mode Enforce | Set-Content $enforce -Encoding UTF8
+
+    It 'is audit-only unless enforcement is requested' {
+        @(([xml](Get-Content $audit -Raw)).AppLockerPolicy.RuleCollection | Where-Object { $_.EnforcementMode -ne 'AuditOnly' }).Count | Should Be 0
+        @(([xml](Get-Content $enforce -Raw)).AppLockerPolicy.RuleCollection | Where-Object { $_.EnforcementMode -ne 'Enabled' }).Count | Should Be 0
+    }
+    It 'lets everyone run a Windows program' {
+        $r = Test-AppLockerPolicy -XmlPolicy $enforce -Path "$env:SystemRoot\System32\notepad.exe" -User Everyone
+        "$($r.PolicyDecision)" | Should Be 'Allowed'
+    }
+    It 'does not let everyone run a program from a user folder' {
+        $copy = Join-Path $env:TEMP 'winbaseline-test.exe'
+        Copy-Item "$env:SystemRoot\System32\notepad.exe" $copy -Force
+        try { "$((Test-AppLockerPolicy -XmlPolicy $enforce -Path $copy -User Everyone).PolicyDecision)" | Should Be 'DeniedByDefault' }
+        finally { Remove-Item $copy -Force }
+    }
+}

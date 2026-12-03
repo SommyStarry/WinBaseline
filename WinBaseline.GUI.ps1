@@ -39,6 +39,7 @@ $btnCheck = New-Control Button @{ AutoSize = $true }
 $btnApply = New-Control Button @{ AutoSize = $true }
 $btnRestore = New-Control Button @{ AutoSize = $true }
 $btnReport = New-Control Button @{ AutoSize = $true }
+$btnAppLocker = New-Control Button @{ AutoSize = $true }
 $btnElevate = New-Control Button @{ AutoSize = $true }
 $chkFailed = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
 $lblLanguage = New-Control Label @{ AutoSize = $true; Margin = '12,8,3,3' }
@@ -98,6 +99,9 @@ function Update-Texts {
     $btnDownload.Text = $L.download; $btnCheck.Text = $L.check; $btnApply.Text = $L.apply
     $btnRestore.Text = $L.restore; $btnReport.Text = $L.report; $btnElevate.Text = $L.elevate
     $chkFailed.Text = $L.onlyFailed
+    $btnAppLocker.Text = $L.appLocker
+    $miAudit.Text = $L.appLockerAudit; $miEnforce.Text = $L.appLockerEnforce
+    $miEvents.Text = $L.appLockerEvents; $miRemove.Text = $L.appLockerRemove
     foreach ($c in $columns) { $grid.Columns[$c].HeaderText = $L."col$c" }
     $admin = Test-WBAdmin
     $btnElevate.Visible = -not $admin
@@ -165,6 +169,37 @@ $btnElevate.add_Click({
         $form.Close()
     } catch { Write-Log "$($L.error): $($_.Exception.Message)" }
 })
+# AppLocker is optional and separate from the baseline: nothing here runs unless chosen from this menu.
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+$miAudit = $menu.Items.Add('audit')
+$miEnforce = $menu.Items.Add('enforce')
+$miEvents = $menu.Items.Add('events')
+$miRemove = $menu.Items.Add('remove')
+
+function Enable-AppLockerFromMenu([string]$mode, [string]$question) {
+    if ((Show-Message $question 'YesNo' 'Warning') -ne 'Yes') { return }
+    Invoke-Guarded { Enable-WBAppLocker -Mode $mode -Confirm:$false }
+}
+$miAudit.add_Click({ Enable-AppLockerFromMenu 'Audit' $L.confirmAudit })
+$miEnforce.add_Click({ Enable-AppLockerFromMenu 'Enforce' $L.confirmEnforce })
+$miEvents.add_Click({
+    Invoke-Guarded {
+        $events = @(Get-WBAppLockerEvent)
+        if (-not $events.Count) { Write-Log $L.noEvents }
+        foreach ($e in $events | Select-Object -First 200) { Write-Log "$($e.Time)  $($e.Result)  $($e.Message)" }
+    }
+})
+$miRemove.add_Click({
+    if ((Show-Message $L.confirmRemove 'YesNo' 'Question') -ne 'Yes') { return }
+    Invoke-Guarded { Disable-WBAppLocker -Confirm:$false }
+})
+$btnAppLocker.add_Click({
+    $admin = Test-WBAdmin
+    $miAudit.Enabled = $admin; $miEnforce.Enabled = $admin
+    $miRemove.Enabled = $admin -and (Test-WBAppLockerBackup)
+    $menu.Show($btnAppLocker, 0, $btnAppLocker.Height)
+})
+
 $chkFailed.add_CheckedChanged({ Update-Grid })
 $cmbLanguage.add_SelectedIndexChanged({ Import-Strings ([string]$cmbLanguage.SelectedItem); Update-Texts })
 $cmbBaseline.add_SelectedIndexChanged({ $script:Results = @(); Update-Grid })

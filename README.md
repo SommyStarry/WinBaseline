@@ -1,4 +1,4 @@
-# WinBaseline
+﻿# WinBaseline
 
 Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Windows 11 on a single computer. PowerShell 5.1 module with a WinForms window (Ukrainian / Russian).
 
@@ -30,6 +30,27 @@ Restore-WBState -BackupPath $backup
 ```
 
 Data (downloads, extracted packages, backups) lives in `%ProgramData%\WinBaseline`.
+
+## Optional: AppLocker
+
+The Microsoft baseline does not restrict which programs users may run. This separate module does, and only when you ask for it.
+
+```powershell
+# elevated
+Enable-WBAppLocker              # audit: logs only
+Get-WBAppLockerEvent            # what would have been blocked
+Enable-WBAppLocker -Mode Enforce
+Disable-WBAppLocker             # back to the policy that existed before
+```
+
+In the window: the **AppLocker** button.
+
+Standard users may run programs from Windows and Program Files (without the known user-writable folders), installers from the Windows Installer cache and signed Store apps. Administrators may run anything. DLL rules are not used.
+
+- This policy is the project's own, **not** a Microsoft baseline.
+- Programs installed in the user profile are blocked when enforced. Review audit events first.
+- The list of writable folders is not guaranteed complete; check the target image.
+- It replaces the local AppLocker policy and is restored separately from the baseline.
 
 ## Before you apply
 
