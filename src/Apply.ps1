@@ -194,9 +194,6 @@ function Restore-WBState {
         Invoke-WBNative secedit.exe @('/configure', '/db', (Join-Path $BackupPath 'restore.sdb'), '/cfg', $merged, '/overwrite', '/quiet')
     }
 
-    & $OnProgress 'Restoring audit policy'
-    & $step 'auditpol' { Invoke-WBNative auditpol.exe @('/restore', "/file:$(Join-Path $BackupPath 'audit.csv')") }
-
     & $OnProgress 'Restoring registry values'
     foreach ($r in $state.Registry) {
         & $step "$($r.Key)\$($r.Name)" {
@@ -214,7 +211,8 @@ function Restore-WBState {
                 try { $handle.SetValue($r.Name, $value, $kind) } finally { $handle.Close() }
             } elseif ((Get-WBRegistryValue $r.Scope $r.Key $r.Name).Exists) {
                 $handle = $location.Hive.OpenSubKey($location.Path, $true)
-                try { $handle.DeleteValue($r.Name) } finally { $handle.Close() }
+                # Windows may have removed it in the meantime, which is the state we want.
+                try { $handle.DeleteValue($r.Name, $false) } finally { $handle.Close() }
             }
         }
     }
@@ -231,6 +229,10 @@ function Restore-WBState {
         & $step 'Xbox task' { Enable-ScheduledTask -TaskPath $script:XboxTaskPath -TaskName $script:XboxTaskName -ErrorAction Stop | Out-Null }
     }
     & $step 'gpupdate' { Invoke-WBNative gpupdate.exe @('/force') }
+
+    # Must come after gpupdate: processing the removed group policy clears the advanced audit policy.
+    & $OnProgress 'Restoring audit policy'
+    & $step 'auditpol' { Invoke-WBNative auditpol.exe @('/restore', "/file:$(Join-Path $BackupPath 'audit.csv')") }
 
     if ($failed.Count) { throw "Restore finished with $($failed.Count) error(s):`n$($failed -join "`n")" }
     & $OnProgress 'Restored. Reboot the computer.'

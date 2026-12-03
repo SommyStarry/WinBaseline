@@ -4,7 +4,7 @@ Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Wind
 
 Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copied into this repository.
 
-> **Test in a virtual machine first.** The read-only check has been run on a real Windows 11 25H2 machine. **Apply and Restore have not yet been run end to end.**
+> **Test in a virtual machine first.** Apply and Restore have been run end to end with the 26H2 baseline in one VirtualBox VM (Windows 11 build 26300): 425 of 425 settings passed after Apply, and after Restore and a reboot the registry values, security policy and audit policy matched the backup. **Not tested:** applying 24H2 or 25H2, physical hardware, domain members, rolling back through System Restore, AppLocker, and Credential Guard actually running.
 
 ## Features
 

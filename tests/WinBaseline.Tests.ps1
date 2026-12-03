@@ -81,6 +81,40 @@ InModuleScope WinBaseline {
         }
     }
 
+    Describe 'Reading one registry value' {
+        $key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+        It 'returns type and value' {
+            $r = Get-WBRegistryValue 'Computer' $key 'CurrentBuildNumber'
+            $r.Exists | Should Be $true
+            $r.Type | Should Be 'String'
+            $r.Value | Should Match '^\d+$'
+        }
+        It 'reports a missing value and a missing key' {
+            (Get-WBRegistryValue 'Computer' $key 'WinBaseline-NoSuchValue').Exists | Should Be $false
+            (Get-WBRegistryValue 'Computer' 'SOFTWARE\WinBaseline-NoSuchKey' 'x').Exists | Should Be $false
+        }
+    }
+
+    Describe 'Restore order' {
+        Mock Test-WBAdmin { $true }
+        Mock Get-WBUserSid { 'S-1-5-21-1-2-3-1000' }
+        Mock Remove-Item { }
+        Mock Copy-Item { }
+        Mock Read-WBInfFile { @{ 'Privilege Rights' = @{} } }
+        $script:calls = @()
+        Mock Invoke-WBNative { $script:calls += $FilePath }
+
+        It 'restores the audit policy after gpupdate, which would otherwise clear it' {
+            $backup = Join-Path $TestDrive 'backup'
+            New-Item -ItemType Directory $backup | Out-Null
+            '[Privilege Rights]' | Set-Content (Join-Path $backup 'secpol.inf')
+            @{ User = 'S-1-5-21-1-2-3-1000'; Created = 'x'; Folders = @(); Registry = @(); Templates = @(); Rights = @(); XboxTaskEnabled = $false } |
+                ConvertTo-Json | Set-Content (Join-Path $backup 'state.json')
+            Restore-WBState -BackupPath $backup -Confirm:$false -OnProgress { }
+            ($script:calls -join ' ') | Should Be 'secedit.exe gpupdate.exe auditpol.exe'
+        }
+    }
+
     Describe 'Native commands' {
         It 'throws on a non-zero exit code' {
             { Invoke-WBNative cmd.exe @('/c', 'exit 3') } | Should Throw

@@ -6,12 +6,11 @@ function Get-WBRegistryValue {
     $handle = $location.Hive.OpenSubKey($location.Path)
     if (-not $handle) { return [pscustomobject]@{ Exists = $false; Type = $null; Value = $null } }
     try {
-        if ($handle.GetValueNames() -notcontains $Name) { return [pscustomobject]@{ Exists = $false; Type = $null; Value = $null } }
-        [pscustomobject]@{
-            Exists = $true
-            Type   = $handle.GetValueKind($Name).ToString()
-            Value  = $handle.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-        }
+        # Ask for the one value: listing all names can fail while Windows is rewriting a policy key.
+        $missing = New-Object object
+        $value = $handle.GetValue($Name, $missing, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ([object]::ReferenceEquals($value, $missing)) { return [pscustomobject]@{ Exists = $false; Type = $null; Value = $null } }
+        [pscustomobject]@{ Exists = $true; Type = $handle.GetValueKind($Name).ToString(); Value = $value }
     } finally { $handle.Close() }
 }
 
