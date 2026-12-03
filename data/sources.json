@@ -1,0 +1,26 @@
+{
+  "lgpo": {
+    "url": "https://download.microsoft.com/download/8/5/c/85c25433-a1b0-4ffa-9429-7e023e7da8d8/LGPO.zip",
+    "sha256": "CB7159D134A0A1E7B1ED2ADA9A3CE8CE8F4DE391D14403D55438AF824247CC55"
+  },
+  "baselines": [
+    {
+      "version": "24H2",
+      "build": 26100,
+      "url": "https://download.microsoft.com/download/8/5/c/85c25433-a1b0-4ffa-9429-7e023e7da8d8/Windows%2011%20v24H2%20Security%20Baseline.zip",
+      "sha256": "B75439A231C64EDACCAAD16A16268D199F56CE78273104E117D893F82CF174A5"
+    },
+    {
+      "version": "25H2",
+      "build": 26200,
+      "url": "https://download.microsoft.com/download/e99be2d2-e077-4986-a06b-6078051999dd/Windows%2011%20v25H2%20Security%20Baseline.zip",
+      "sha256": "3517A53030A3E437C9FE00C04274D80965D3527A8EB0514520CBA75023C376F7"
+    },
+    {
+      "version": "26H2",
+      "build": 26300,
+      "url": "https://download.microsoft.com/download/e99be2d2-e077-4986-a06b-6078051999dd/Windows%2011%20v26H2%20Security%20Baseline%20v2.zip",
+      "sha256": "369F8DAD02485B3FC20BE089649A29EB6432A7D0F63CEF75ADDACE9685E45D18"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+﻿# Pester 3.4 (ships with Windows PowerShell 5.1). Changes nothing on the machine.
+Import-Module (Join-Path $PSScriptRoot '..\WinBaseline.psm1') -Force
+
+InModuleScope WinBaseline {
+    Describe 'Read-WBPolFile' {
+        It 'reads DWORD and string records' {
+            $stream = New-Object IO.MemoryStream
+            $w = New-Object IO.BinaryWriter($stream)
+            $u = [Text.Encoding]::Unicode
+            $w.Write([Text.Encoding]::ASCII.GetBytes('PReg')); $w.Write([uint32]1)
+            foreach ($rec in @(@('Software\A', 'Num', 4, [BitConverter]::GetBytes([uint32]5)), @('Software\B', 'Text', 1, $u.GetBytes("hi`0")))) {
+                $w.Write($u.GetBytes("[$($rec[0])`0;$($rec[1])`0;"))
+                $w.Write([uint32]$rec[2]); $w.Write($u.GetBytes(';'))
+                $w.Write([uint32]$rec[3].Length); $w.Write($u.GetBytes(';'))
+                $w.Write([byte[]]$rec[3]); $w.Write($u.GetBytes(']'))
+            }
+            $file = Join-Path $TestDrive 'registry.pol'
+            [IO.File]::WriteAllBytes($file, $stream.ToArray())
+            $result = @(Read-WBPolFile $file)
+            $result.Count | Should Be 2
+            $result[0].Value | Should Be '5'
+            $result[1].Key | Should Be 'Software\B'
+            $result[1].Value | Should Be 'hi'
+        }
+    }
+
+    Describe 'Security template parsing' {
+        It 'converts a registry entry' {
+            $s = ConvertFrom-WBInfRegistry 'MACHINE\System\X\Name' '4,1' 'gpo'
+            $s.Key | Should Be 'System\X'
+            $s.Name | Should Be 'Name'
+            $s.Value | Should Be '1'
+        }
+        It 'keeps empty user rights' {
+            $file = Join-Path $TestDrive 'a.inf'
+            "[Privilege Rights]`r`nSeTcbPrivilege =`r`nSeDebugPrivilege = *S-1-5-32-544" | Set-Content $file
+            $t = Read-WBInfFile $file
+            $t['Privilege Rights']['SeTcbPrivilege'] | Should Be ''
+            $t['Privilege Rights']['SeDebugPrivilege'] | Should Be '*S-1-5-32-544'
+        }
+    }
+
+    Describe 'Comparison' {
+        It 'treats SID order as irrelevant' {
+            ConvertTo-WBSidList '*S-1-5-32-545,*S-1-5-32-544' | Should Be (ConvertTo-WBSidList '*S-1-5-32-544,*S-1-5-32-545')
+        }
+        It 'reports Unknown without elevated state' {
+            $s = New-WBSetting 'Account' 'Computer' '' 'MinimumPasswordLength' 0 '14' 'gpo'
+            (Compare-WBSetting $s $null).Status | Should Be 'Unknown'
+        }
+        It 'passes a value that must be absent and is absent' {
+            $s = New-WBSetting 'Registry' 'Computer' 'SOFTWARE\WinBaseline-NoSuchKey' 'x' 0 $null 'gpo'
+            (Compare-WBSetting $s $null).Status | Should Be 'Pass'
+        }
+        It 'reads a large DWORD as unsigned' {
+            ConvertTo-WBText ([int]-1) | Should Be '4294967295'
+        }
+    }
+
+    Describe 'Native commands' {
+        It 'throws on a non-zero exit code' {
+            { Invoke-WBNative cmd.exe @('/c', 'exit 3') } | Should Throw
+        }
+    }
+
+    Describe 'Sources' {
+        It 'pins a SHA-256 and a microsoft.com URL for every package' {
+            $source = Get-WBSource
+            foreach ($item in @($source.lgpo) + @($source.baselines)) {
+                $item.sha256 | Should Match '^[0-9A-F]{64}$'
+                $item.url | Should Match '^https://download\.microsoft\.com/'
+            }
+        }
+        It 'returns nothing for an unknown build' {
+            Get-WBMatchingVersion -Build 1 | Should BeNullOrEmpty
+        }
+    }
+}

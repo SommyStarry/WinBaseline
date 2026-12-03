@@ -1,0 +1,7 @@
+# Microsoft packages are downloaded at run time and are not redistributed
+*.zip
+LGPO.exe
+
+# Reports contain host names and settings of a real machine
+WinBaseline-*.html
+WinBaseline-*.csv

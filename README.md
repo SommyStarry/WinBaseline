@@ -1,0 +1,57 @@
+# WinBaseline
+
+Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Windows 11 on a single computer. PowerShell 5.1 module with a WinForms window (Ukrainian / Russian).
+
+Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copied into this repository.
+
+> **Test in a virtual machine first.** The read-only check has been run on a real Windows 11 25H2 machine. **Apply and Restore have not yet been run end to end.**
+
+## Features
+
+- Baselines 24H2, 25H2 and 26H2 (v2), downloaded from `download.microsoft.com` and verified against pinned SHA-256 hashes. `LGPO.exe` must also carry a valid Microsoft signature.
+- **Check** (read-only): registry policies, services, account policy, user rights and advanced audit policy, each marked pass / fail / unknown with its source GPO. Export to HTML or CSV.
+- **Apply**: the same steps as Microsoft's `Baseline-LocalInstall.ps1` (templates, group policy extensions, Xbox task, all GPOs including Internet Explorer 11, non-domain-joined delta). Stops at the first failed step.
+- **Restore**: returns to the state saved right before Apply, not to "Windows defaults".
+
+## Usage
+
+```text
+Run GUI.bat
+```
+
+```powershell
+Import-Module .\WinBaseline.psm1
+Install-WBBaseline -Version 25H2
+Test-WBCompliance -Version 25H2 | Where-Object Status -eq Fail
+
+# elevated
+$backup = Invoke-WBBaseline -Version 25H2
+Restore-WBState -BackupPath $backup
+```
+
+Data (downloads, extracted packages, backups) lives in `%ProgramData%\WinBaseline`.
+
+## Before you apply
+
+- The baseline is strict: 14-character passwords, account lockout, restrictions on elevation and remote access.
+- It enables **Credential Guard and LSA protection with UEFI lock** (`LsaCfgFlags=1`, `RunAsPPL=1`). Restoring the registry does **not** turn these off; follow Microsoft's documented removal procedure.
+- It is written for managed computers. On a domain member, domain GPOs take precedence.
+- A reboot is required.
+
+## Limits
+
+- User settings are applied to, checked for and restored for the current user's view only. Other existing profiles may keep values after a restore.
+- Restore does not unregister anything Windows created on its own in response to the policies (for example BitLocker or Credential Guard state).
+- Without elevation, account policy, user rights and audit settings are reported as unknown.
+- Exploit Protection XML and Windows 10 / Server baselines are not handled.
+- A new Microsoft package needs a new entry in `data\sources.json`.
+
+## Tests
+
+```powershell
+Invoke-Pester .\tests     # Pester 3.4, shipped with Windows PowerShell 5.1
+```
+
+## Licensing
+
+The baselines and LGPO are Microsoft's and are subject to Microsoft's terms. They are downloaded by the user and not redistributed here. This project is not affiliated with Microsoft.

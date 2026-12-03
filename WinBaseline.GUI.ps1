@@ -1,0 +1,184 @@
+﻿param(
+    [ValidateSet('uk', 'ru')][string]$Language,
+    # Renders the window to a PNG and exits (used to check the layout).
+    [string]$Screenshot
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+Import-Module (Join-Path $PSScriptRoot 'WinBaseline.psm1') -Force
+
+if (-not $Language) { $Language = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'ru') { 'ru' } else { 'uk' } }
+$script:Results = @()
+
+function Import-Strings([string]$code) {
+    $script:L = Get-Content (Join-Path $PSScriptRoot "lang\$code.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+Import-Strings $Language
+
+$form = New-Object System.Windows.Forms.Form
+$form.Size = New-Object System.Drawing.Size(1200, 750)
+$form.MinimumSize = New-Object System.Drawing.Size(900, 550)
+$form.StartPosition = 'CenterScreen'
+$form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+
+$top = New-Object System.Windows.Forms.FlowLayoutPanel
+$top.Dock = 'Top'; $top.AutoSize = $true; $top.Padding = New-Object System.Windows.Forms.Padding(8)
+
+function New-Control($type, [hashtable]$property = @{}) {
+    $c = New-Object "System.Windows.Forms.$type"
+    foreach ($k in $property.Keys) { $c.$k = $property[$k] }
+    $top.Controls.Add($c)
+    $c
+}
+$lblBaseline = New-Control Label @{ AutoSize = $true; Margin = '3,8,3,3' }
+$cmbBaseline = New-Control ComboBox @{ DropDownStyle = 'DropDownList'; Width = 80 }
+$btnDownload = New-Control Button @{ AutoSize = $true }
+$btnCheck = New-Control Button @{ AutoSize = $true }
+$btnApply = New-Control Button @{ AutoSize = $true }
+$btnRestore = New-Control Button @{ AutoSize = $true }
+$btnReport = New-Control Button @{ AutoSize = $true }
+$btnElevate = New-Control Button @{ AutoSize = $true }
+$chkFailed = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
+$lblLanguage = New-Control Label @{ AutoSize = $true; Margin = '12,8,3,3' }
+$cmbLanguage = New-Control ComboBox @{ DropDownStyle = 'DropDownList'; Width = 60 }
+
+foreach ($b in (Get-WBSource).baselines) { [void]$cmbBaseline.Items.Add($b.version) }
+$match = Get-WBMatchingVersion
+$cmbBaseline.SelectedItem = if ($match) { $match } else { '25H2' }
+[void]$cmbLanguage.Items.AddRange(@('uk', 'ru'))
+$cmbLanguage.SelectedItem = $Language
+
+$grid = New-Object System.Windows.Forms.DataGridView
+$grid.Dock = 'Fill'; $grid.ReadOnly = $true; $grid.AllowUserToAddRows = $false; $grid.RowHeadersVisible = $false
+$grid.AutoSizeColumnsMode = 'Fill'; $grid.SelectionMode = 'FullRowSelect'; $grid.BackgroundColor = 'White'
+$columns = 'Status', 'Kind', 'Name', 'Key', 'Expected', 'Current', 'Gpo'
+foreach ($c in $columns) { [void]$grid.Columns.Add($c, $c) }
+$grid.Columns['Name'].FillWeight = 160; $grid.Columns['Key'].FillWeight = 180
+
+$log = New-Object System.Windows.Forms.TextBox
+$log.Dock = 'Bottom'; $log.Multiline = $true; $log.ReadOnly = $true; $log.Height = 110; $log.ScrollBars = 'Vertical'
+
+$summary = New-Object System.Windows.Forms.Label
+$summary.Dock = 'Bottom'; $summary.Height = 28; $summary.TextAlign = 'MiddleLeft'
+$summary.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
+
+$form.Controls.AddRange(@($grid, $summary, $log, $top))
+
+function Write-Log([string]$message) {
+    $log.AppendText("$(Get-Date -Format 'HH:mm:ss')  $message`r`n")
+    [System.Windows.Forms.Application]::DoEvents()
+}
+
+function Show-Message([string]$text, [string]$buttons = 'OK', [string]$icon = 'Information') {
+    [System.Windows.Forms.MessageBox]::Show($form, $text, $form.Text, $buttons, $icon)
+}
+
+function Update-Grid {
+    $grid.Rows.Clear()
+    foreach ($r in $script:Results) {
+        if ($chkFailed.Checked -and $r.Status -eq 'Pass') { continue }
+        $i = $grid.Rows.Add($L.($r.Status), $r.Kind, $r.Name, $r.Key, $r.Expected, $r.Current, $r.Gpo)
+        $color = switch ($r.Status) { 'Pass' { '230,244,234' } 'Fail' { '253,231,233' } default { '255,244,206' } }
+        $rgb = [int[]]($color -split ',')
+        $grid.Rows[$i].DefaultCellStyle.BackColor = [System.Drawing.Color]::FromArgb($rgb[0], $rgb[1], $rgb[2])
+    }
+    if ($script:Results.Count) {
+        $count = @{ Pass = 0; Fail = 0; Unknown = 0 }
+        foreach ($r in $script:Results) { $count[$r.Status]++ }
+        $summary.Text = $L.summary -f $count.Pass, $count.Fail, $count.Unknown
+    }
+    $btnReport.Enabled = [bool]$script:Results.Count
+}
+
+function Update-Texts {
+    $form.Text = $L.title
+    $lblBaseline.Text = $L.baseline; $lblLanguage.Text = $L.language
+    $btnDownload.Text = $L.download; $btnCheck.Text = $L.check; $btnApply.Text = $L.apply
+    $btnRestore.Text = $L.restore; $btnReport.Text = $L.report; $btnElevate.Text = $L.elevate
+    $chkFailed.Text = $L.onlyFailed
+    foreach ($c in $columns) { $grid.Columns[$c].HeaderText = $L."col$c" }
+    $admin = Test-WBAdmin
+    $btnElevate.Visible = -not $admin
+    $btnApply.Enabled = $admin; $btnRestore.Enabled = $admin
+    $summary.Text = if ($admin) { $L.ready } else { $L.notAdmin }
+    Update-Grid
+}
+
+# Runs an action with a busy cursor, all buttons disabled and errors shown to the user.
+function Invoke-Guarded([scriptblock]$action) {
+    $top.Enabled = $false; $form.UseWaitCursor = $true
+    Write-Log $L.working
+    try { & $action; Write-Log $L.ready }
+    catch { Write-Log "$($L.error): $($_.Exception.Message)"; Show-Message $_.Exception.Message 'OK' 'Error' | Out-Null }
+    finally { $top.Enabled = $true; $form.UseWaitCursor = $false }
+}
+
+function Invoke-Check {
+    $version = [string]$cmbBaseline.SelectedItem
+    if (-not (Get-WBBaselinePath -Version $version)) { Install-WBBaseline -Version $version | Out-Null }
+    $script:Results = @(Test-WBCompliance -Version $version | Sort-Object Status, Kind, Name)
+    Update-Grid
+}
+
+$progress = { param($message) Write-Log $message }
+
+$btnDownload.add_Click({ Invoke-Guarded { Install-WBBaseline -Version ([string]$cmbBaseline.SelectedItem) | ForEach-Object { Write-Log $_ } } })
+$btnCheck.add_Click({ Invoke-Guarded { Invoke-Check } })
+$btnApply.add_Click({
+    $version = [string]$cmbBaseline.SelectedItem
+    if ((Show-Message ($L.confirmApply -f $version) 'YesNo' 'Warning') -ne 'Yes') { return }
+    $mismatch = (Get-WBMatchingVersion) -ne $version
+    if ($mismatch -and (Show-Message ($L.mismatch -f $version) 'YesNo' 'Warning') -ne 'Yes') { return }
+    Invoke-Guarded {
+        Invoke-WBBaseline -Version $version -AllowVersionMismatch:$mismatch -OnProgress $progress -Confirm:$false | Out-Null
+        Invoke-Check
+        Show-Message $L.reboot | Out-Null
+    }
+})
+$btnRestore.add_Click({
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $latest = Get-WBBackup | Select-Object -First 1
+    if (-not $latest) { Show-Message $L.noBackup | Out-Null; return }
+    $dialog.SelectedPath = $latest.FullName
+    if ($dialog.ShowDialog($form) -ne 'OK') { return }
+    # Only folders created by this program are accepted: they are protected by the data root ACL.
+    $chosen = Get-WBBackup | Where-Object { $_.FullName -eq $dialog.SelectedPath }
+    if (-not $chosen) { Show-Message $L.noBackup | Out-Null; return }
+    if ((Show-Message ($L.confirmRestore -f $chosen.Name) 'YesNo' 'Warning') -ne 'Yes') { return }
+    Invoke-Guarded {
+        Restore-WBState -BackupPath $chosen.FullName -OnProgress $progress -Confirm:$false
+        Show-Message $L.reboot | Out-Null
+    }
+})
+$btnReport.add_Click({
+    $dialog = New-Object System.Windows.Forms.SaveFileDialog
+    $dialog.Filter = 'HTML (*.html)|*.html|CSV (*.csv)|*.csv'
+    $dialog.FileName = "WinBaseline-$env:COMPUTERNAME-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    if ($dialog.ShowDialog($form) -eq 'OK') { Invoke-Guarded { Export-WBReport -Result $script:Results -Path $dialog.FileName } }
+})
+$btnElevate.add_Click({
+    try {
+        Start-Process powershell.exe -Verb RunAs -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+            '-File', "`"$PSCommandPath`"", '-Language', ([string]$cmbLanguage.SelectedItem)
+        $form.Close()
+    } catch { Write-Log "$($L.error): $($_.Exception.Message)" }
+})
+$chkFailed.add_CheckedChanged({ Update-Grid })
+$cmbLanguage.add_SelectedIndexChanged({ Import-Strings ([string]$cmbLanguage.SelectedItem); Update-Texts })
+$cmbBaseline.add_SelectedIndexChanged({ $script:Results = @(); Update-Grid })
+
+Update-Texts
+
+if ($Screenshot) {
+    if (Get-WBBaselinePath -Version ([string]$cmbBaseline.SelectedItem)) { Invoke-Check }
+    $form.Show(); [System.Windows.Forms.Application]::DoEvents(); $grid.ClearSelection()
+    Start-Sleep -Milliseconds 500; [System.Windows.Forms.Application]::DoEvents()
+    $bitmap = New-Object System.Drawing.Bitmap($form.Width, $form.Height)
+    $form.DrawToBitmap($bitmap, (New-Object System.Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
+    $bitmap.Save($Screenshot, [System.Drawing.Imaging.ImageFormat]::Png)
+    $form.Close()
+    return
+}
+[void]$form.ShowDialog()
