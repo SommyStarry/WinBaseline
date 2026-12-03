@@ -3,6 +3,36 @@
 $script:XboxTaskPath = '\Microsoft\XblGameSave\'
 $script:XboxTaskName = 'XblGameSaveTask'
 
+function New-WBRestorePoint {
+    <#
+    .SYNOPSIS
+    Creates a System Restore point on the system drive and limits its storage to 10 GB. Throws if no new point appears.
+    #>
+    param([string]$Drive = "$env:SystemDrive")
+    Enable-ComputerRestore -Drive "$Drive\" -ErrorAction Stop
+
+    # Windows silently skips a new point if one was made in the last 24 hours; lift that limit for this call only.
+    $key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+    $name = 'SystemRestorePointCreationFrequency'
+    $previous = Get-WBRegistryValue 'Computer' $key $name
+    $last = (Get-ComputerRestorePoint -ErrorAction Stop | Measure-Object SequenceNumber -Maximum).Maximum
+    try {
+        New-ItemProperty -Path "HKLM:\$key" -Name $name -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+        $description = "WinBaseline $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+        Checkpoint-Computer -Description $description -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+    } finally {
+        if ($previous.Exists) { Set-ItemProperty -Path "HKLM:\$key" -Name $name -Value $previous.Value }
+        else { Remove-ItemProperty -Path "HKLM:\$key" -Name $name -ErrorAction SilentlyContinue }
+    }
+    # Checkpoint-Computer can finish with only a warning, so look for the point itself.
+    $new = Get-ComputerRestorePoint -ErrorAction Stop | Where-Object { $_.SequenceNumber -gt $last -and $_.Description -eq $description }
+    if (-not $new) { throw 'The restore point was not created. Nothing has been changed by the baseline.' }
+
+    # Resize after creating: the storage association may not exist before the first point.
+    Invoke-WBNative vssadmin.exe @('resize', 'shadowstorage', "/for=$Drive", "/on=$Drive", '/maxsize=10GB')
+    $description
+}
+
 function Backup-WBState {
     <#
     .SYNOPSIS
@@ -64,7 +94,7 @@ function Invoke-WBBaseline {
     .SYNOPSIS
     Applies a Microsoft security baseline to local group policy, unchanged.
     .DESCRIPTION
-    Downloads and verifies the package, takes a backup, then performs the same steps as Microsoft's
+    Downloads and verifies the package, creates a System Restore point, takes a backup, then performs the same steps as Microsoft's
     Baseline-LocalInstall.ps1. Stops at the first failed step.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
@@ -85,6 +115,9 @@ function Invoke-WBBaseline {
     $path = Install-WBBaseline -Version $Version
     $lgpo = Get-WBLgpoPath
     $settings = @(Get-WBBaselineSetting -BaselinePath $path -DomainJoined:$DomainJoined)
+
+    & $OnProgress 'Creating a System Restore point (10 GB limit)'
+    & $OnProgress "Restore point: $(New-WBRestorePoint)"
 
     & $OnProgress 'Saving the current state'
     $backup = Backup-WBState -BaselinePath $path -Setting $settings

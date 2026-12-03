@@ -98,3 +98,31 @@ Describe 'Optional AppLocker policy' {
         finally { Remove-Item $copy -Force }
     }
 }
+InModuleScope WinBaseline {
+    Describe 'New-WBRestorePoint' {
+        Mock Enable-ComputerRestore { }
+        Mock New-ItemProperty { }
+        Mock Set-ItemProperty { }
+        Mock Remove-ItemProperty { }
+        Mock Invoke-WBNative { }
+        Mock Get-WBRegistryValue { [pscustomobject]@{ Exists = $false } }
+
+        It 'throws when Windows does not create a point' {
+            Mock Checkpoint-Computer { }
+            Mock Get-ComputerRestorePoint { [pscustomobject]@{ SequenceNumber = 5; Description = 'old' } }
+            { New-WBRestorePoint -Drive 'C:' } | Should Throw
+            Assert-MockCalled Invoke-WBNative -Times 0 -Scope It
+        }
+        It 'limits storage to 10 GB after a point appears and removes the temporary value' {
+            $script:made = $null
+            Mock Checkpoint-Computer { $script:made = $Description }
+            Mock Get-ComputerRestorePoint {
+                [pscustomobject]@{ SequenceNumber = 5; Description = 'old' }
+                if ($script:made) { [pscustomobject]@{ SequenceNumber = 6; Description = $script:made } }
+            }
+            New-WBRestorePoint -Drive 'C:' | Should Match '^WinBaseline '
+            Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $Arguments -contains '/maxsize=10GB' }
+            Assert-MockCalled Remove-ItemProperty -Times 1 -Scope It
+        }
+    }
+}
