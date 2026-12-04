@@ -38,6 +38,8 @@ jobs:
           }
           Write-Host "::notice::passed=$($result.PassedCount) failed=$($result.FailedCount)"
           if ($result.FailedCount) { exit 1 }
+          # A test runs a command that exits with 3 on purpose; the runner would otherwise report that code.
+          exit 0
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
