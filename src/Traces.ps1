@@ -9,7 +9,15 @@ function Get-WBIndicator {
 function Resolve-WBExecutablePath {
     param([string]$CommandLine)
     if (-not $CommandLine) { return }
-    $text = [Environment]::ExpandEnvironmentVariables($CommandLine.Trim())
+    $text = $CommandLine.Trim()
+    # Under Administrator protection these variables would otherwise point into the elevated account's profile.
+    if ($text -match '%(userprofile|appdata|localappdata)%') {
+        $userProfile = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$(Get-WBUserSid)" -ErrorAction SilentlyContinue).ProfileImagePath
+        if ($userProfile) {
+            $text = $text -ireplace '%userprofile%', $userProfile -ireplace '%appdata%', "$userProfile\AppData\Roaming" -ireplace '%localappdata%', "$userProfile\AppData\Local"
+        }
+    }
+    $text = [Environment]::ExpandEnvironmentVariables($text)
     $text = $text -replace '^\\\?\?\\', '' -replace '^\\SystemRoot\\', "$env:SystemRoot\" -replace '^System32\\', "$env:SystemRoot\System32\"
     if ($text.StartsWith('"')) { $candidate = $text.Substring(1).Split('"')[0] }
     elseif ($text -match '^(.+?\.(exe|dll|sys|com|bat|cmd|ps1|vbs|scr))(\s|,|$)') { $candidate = $Matches[1] }
@@ -25,6 +33,11 @@ function Resolve-WBExecutablePath {
 function Test-WBUserWritablePath {
     param([string]$Path)
     $Path -match '^[A-Za-z]:\\(Users|ProgramData|Temp|Windows\\Temp)\\'
+}
+
+# A name has to start a word: "DataActivity" contains "aAct" but is not the AAct activator.
+function Get-WBActivatorPattern {
+    '(?<![A-Za-z])(' + (((Get-WBIndicator).activatorNames | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
 }
 
 function Test-WBKmsLocalHost {
@@ -49,10 +62,13 @@ function Get-WBTaskStatus {
 
 function Get-WBStartupBinary {
     $items = @{}
+    $missing = @{}
     $add = {
         param($source, $command)
+        if (-not "$command".Trim('" ')) { return }
         $path = Resolve-WBExecutablePath $command
-        if ($path -and -not $items.ContainsKey($path)) { $items[$path] = $source }
+        if (-not $path) { $missing["$command"] = $source }
+        elseif (-not $items.ContainsKey($path)) { $items[$path] = $source }
     }
     foreach ($s in Get-CimInstance Win32_Service) { & $add "service $($s.Name)" $s.PathName }
     foreach ($t in Get-ScheduledTask) {
@@ -65,7 +81,9 @@ function Get-WBStartupBinary {
         if ($handle) { foreach ($name in $handle.GetValueNames()) { & $add "autorun $name" ([string]$handle.GetValue($name)) } }
     }
     foreach ($p in Get-Process) { if ($p.Path) { & $add "process $($p.ProcessName)" "`"$($p.Path)`"" } }
-    $items.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Path = $_.Key; Source = $_.Value } }
+    $items.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Path = $_.Key; Source = $_.Value; Found = $true } }
+    # What could not be found was not checked, and the report has to say so.
+    $missing.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Path = $_.Key; Source = $_.Value; Found = $false } }
 }
 
 function Get-WBTraceFinding {
@@ -87,7 +105,7 @@ function Get-WBTraceFinding {
         if ($hosts.Count -and -not (Get-CimInstance Win32_ComputerSystem).PartOfDomain) { $status = 'Warning' }
         if (@($hosts | Where-Object { Test-WBKmsLocalHost $_ }).Count) { $status = 'Problem' }
 
-        $pattern = ($indicator.activatorNames | ForEach-Object { [regex]::Escape($_) }) -join '|'
+        $pattern = Get-WBActivatorPattern
         $traces = @(
             Get-CimInstance Win32_Service | Where-Object { "$($_.Name) $($_.PathName)" -match $pattern } | ForEach-Object { "service $($_.Name)" }
             Get-ScheduledTask | Where-Object { "$($_.TaskName) $($_.Actions.Execute)" -match $pattern } | ForEach-Object { "task $($_.TaskPath)$($_.TaskName)" }
@@ -124,6 +142,12 @@ function Get-WBTraceFinding {
         $status = 'OK'
         $binaries = @(Get-WBStartupBinary)
         $notes = foreach ($b in $binaries) {
+            if (-not $b.Found) {
+                # Windows itself ships tasks pointing at files that are not there; they are listed without raising the status.
+                if ($status -eq 'OK' -and $b.Source -notlike 'task \Microsoft\*') { $status = 'Warning' }
+                "File not found, not checked: $($b.Path) [$($b.Source)]"
+                continue
+            }
             $signature = Get-WBSignatureStatus $b.Path
             if ($signature -eq 'Valid') { continue }
             # Store apps are signed as a package, not file by file; only the system can write to this folder.
@@ -132,7 +156,7 @@ function Get-WBTraceFinding {
             elseif ($status -eq 'OK') { $status = 'Warning' }
             "$($b.Path) [$signature; $($b.Source)]"
         }
-        New-WBFinding 'unsigned' $status (@("Files checked: $($binaries.Count)") + @($notes | Sort-Object))
+        New-WBFinding 'unsigned' $status (@("Files checked: $(@($binaries | Where-Object Found).Count)") + @($notes | Sort-Object))
     }
 
     Invoke-WBAuditCheck 'sysinternals' {

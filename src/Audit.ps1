@@ -74,12 +74,17 @@ function Get-WBSecurityFinding {
         $s = Get-MpComputerStatus
         $status = 'OK'
         if ($s.AntivirusSignatureAge -gt 7 -or -not $s.IsTamperProtected) { $status = 'Warning' }
-        if (-not $s.RealTimeProtectionEnabled) { $status = 'Problem' }
+        # Passive mode means another antivirus protects the computer; it has to be checked separately.
+        if ("$($s.AMRunningMode)" -match 'Passive|EDR') { $status = 'Warning' }
+        elseif (-not $s.RealTimeProtectionEnabled) { $status = 'Problem' }
         New-WBFinding 'defender' $status "Real-time protection: $($s.RealTimeProtectionEnabled)", "Tamper protection: $($s.IsTamperProtected)", "Signature age, days: $($s.AntivirusSignatureAge)", "Mode: $($s.AMRunningMode)"
     }
     Invoke-WBAuditCheck 'exclusions' {
         & $needAdmin
         $p = Get-MpPreference
+        # When viewing is forbidden, Defender returns an explanation in place of the list.
+        $hidden = @($p.ExclusionPath, $p.ExclusionProcess, $p.ExclusionExtension, $p.ExclusionIpAddress | ForEach-Object { $_ } | Where-Object { "$_" -like 'N/A:*' })
+        if ($hidden.Count) { throw "$($hidden[0])" }
         $all = foreach ($pair in @(@('Path', $p.ExclusionPath), @('Process', $p.ExclusionProcess), @('Extension', $p.ExclusionExtension), @('Address', $p.ExclusionIpAddress))) {
             foreach ($value in @($pair[1]) | Where-Object { $_ }) {
                 [pscustomobject]@{ Text = "$($pair[0]): $value"; Risky = Test-WBRiskyExclusion $pair[0] $value }
@@ -156,8 +161,12 @@ function Get-WBSecurityFinding {
     }
     Invoke-WBAuditCheck 'rdp' {
         $key = 'SYSTEM\CurrentControlSet\Control\Terminal Server'
-        if ((Get-WBRegistryData $key 'fDenyTSConnections') -ne 0) { New-WBFinding 'rdp' 'OK' 'Remote Desktop: off'; return }
-        $nla = Get-WBRegistryData 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' 'UserAuthentication'
+        $policy = 'SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+        # Group policy overrides the local setting in both directions.
+        $deny = Get-WBRegistryData $policy 'fDenyTSConnections'
+        if ($null -eq $deny) { $deny = Get-WBRegistryData $key 'fDenyTSConnections' }
+        if ($deny -ne 0) { New-WBFinding 'rdp' 'OK' 'Remote Desktop: off'; return }
+        $nla = Get-WBRegistryData $policy 'UserAuthentication'
         if ($null -eq $nla) { $nla = Get-WBRegistryData "$key\WinStations\RDP-Tcp" 'UserAuthentication' }
         New-WBFinding 'rdp' $(if ($nla -eq 1) { 'Warning' } else { 'Problem' }) 'Remote Desktop: on', "Network Level Authentication: $($nla -eq 1)"
     }

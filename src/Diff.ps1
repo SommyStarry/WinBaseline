@@ -37,6 +37,8 @@ function Compare-WBSnapshot {
     $a = & $index $Old.findings 'id'; $b = & $index $New.findings 'id'
     foreach ($id in @($a.Keys) + @($b.Keys) | Sort-Object -Unique) {
         $before = $a[$id]; $after = $b[$id]
+        # This check is optional: absent from one report means it was not requested, not that something changed.
+        if ($id -eq 'outdated' -and (-not $before -or -not $after)) { continue }
         if ($before.status -ne $after.status) { & $change 'findings' $id $before.status $after.status }
         if ($id -in $listed -and $before -and $after) {
             foreach ($line in @($after.detail) | Where-Object { $_ -and @($before.detail) -notcontains $_ -and $_ -notlike 'Files checked:*' }) { & $change 'findings' $id '' $line }
@@ -70,6 +72,9 @@ function Export-WBComparison {
     )
     $old = Read-WBSnapshot $OldPath
     $new = Read-WBSnapshot $NewPath
+    if (($old.computer -eq '<computer>') -ne ($new.computer -eq '<computer>')) {
+        throw 'A report without names cannot be compared with a full one: every hidden name would look like a change. Use two reports of the same kind.'
+    }
     $text = (Get-Content (Join-Path $script:ModuleRoot 'data\report.json') -Raw -Encoding UTF8 | ConvertFrom-Json).$Language
     $titles = (Get-Content (Join-Path $script:ModuleRoot 'data\audit.json') -Raw -Encoding UTF8 | ConvertFrom-Json).$Language.checks
     $e = { param($value) [System.Net.WebUtility]::HtmlEncode([string]$value) }

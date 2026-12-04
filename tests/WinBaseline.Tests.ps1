@@ -452,3 +452,36 @@ InModuleScope WinBaseline {
         }
     }
 }
+
+InModuleScope WinBaseline {
+    Describe 'Review fixes' {
+        It 'reports Remote Desktop enabled by group policy' {
+            Mock Get-WBRegistryData { if ($Name -eq 'fDenyTSConnections') { if ($Key -like '*Policies*') { 0 } else { 1 } } }
+            (Get-WBSecurityFinding | Where-Object Id -eq 'rdp').Status | Should Be 'Problem'
+        }
+        It 'reports Unknown when Defender hides its exclusions' {
+            Mock Test-WBAdmin { $true }
+            Mock Get-BitLockerVolume { }
+            Mock Get-MpPreference { [pscustomobject]@{ ExclusionPath = @('N/A: Administrator is not allowed to view exclusions') } }
+            (Get-WBSecurityFinding | Where-Object Id -eq 'exclusions').Status | Should Be 'Unknown'
+        }
+        It 'does not call a passive Defender a problem' {
+            Mock Get-MpComputerStatus { [pscustomobject]@{ AMRunningMode = 'Passive Mode'; RealTimeProtectionEnabled = $false; IsTamperProtected = $true; AntivirusSignatureAge = 0 } }
+            (Get-WBSecurityFinding | Where-Object Id -eq 'defender').Status | Should Be 'Warning'
+        }
+        It 'matches activator names only at the start of a word' {
+            'DataActivityService' -match (Get-WBActivatorPattern) | Should Be $false
+            'C:\ProgramData\KMSAutoNet' -match (Get-WBActivatorPattern) | Should Be $true
+            'task \AAct_x' -match (Get-WBActivatorPattern) | Should Be $true
+        }
+        It 'does not report an unrequested update check as a change' {
+            $old = [pscustomobject]@{ settings = @(); software = @(); findings = @([pscustomobject]@{ id = 'outdated'; status = 'Warning'; detail = @('a') }) }
+            $new = [pscustomobject]@{ settings = @(); software = @(); findings = @() }
+            @(Compare-WBSnapshot -Old $old -New $new).Count | Should Be 0
+        }
+        It 'refuses to compare a report without names with a full one' {
+            Mock Read-WBSnapshot { [pscustomobject]@{ computer = $(if ($Path -eq 'a') { '<computer>' } else { 'PC' }) } }
+            { Export-WBComparison -OldPath a -NewPath b -Path "$TestDrive\d.html" } | Should Throw 'without names'
+        }
+    }
+}
