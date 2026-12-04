@@ -25,13 +25,19 @@ jobs:
           if ($found.Count) { exit 1 }
       - name: Pester
         run: |
-          Import-Module Pester -RequiredVersion 3.4.0
-          $result = Invoke-Pester .\tests -PassThru
-          foreach ($test in $result.TestResult | Where-Object { -not $_.Passed }) {
-            Write-Host "::error title=$($test.Describe): $($test.Name)::$($test.FailureMessage -replace '\r?\n', ' ')"
+          # Annotations are readable without signing in, unlike the raw job log.
+          try {
+            Import-Module Pester -RequiredVersion 3.4.0
+            $result = Invoke-Pester .\tests -PassThru
+          } catch {
+            Write-Host "::error title=Pester did not finish::$($_.Exception.Message -replace '\r?\n', ' ') at $($_.InvocationInfo.PositionMessage -replace '\r?\n', ' ')"
+            exit 1
           }
+          foreach ($test in $result.TestResult | Where-Object { -not $_.Passed }) {
+            Write-Host "::error title=$($test.Describe) / $($test.Name)::$($test.FailureMessage -replace '\r?\n', ' ')"
+          }
+          Write-Host "::notice::passed=$($result.PassedCount) failed=$($result.FailedCount)"
           if ($result.FailedCount) { exit 1 }
-
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
