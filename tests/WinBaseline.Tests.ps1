@@ -542,3 +542,48 @@ Describe 'AppLocker policy' {
         }
     }
 }
+
+Describe 'Collected AppLocker rules' {
+    $env:WINBASELINE_RULETEST = Join-Path $TestDrive 'tool.ps1'
+    'Get-Date' | Set-Content $env:WINBASELINE_RULETEST
+    Copy-Item "$env:SystemRoot\System32\notepad.exe" (Join-Path $TestDrive 'copy.exe')
+    $env:WINBASELINE_RULEEXE = Join-Path $TestDrive 'copy.exe'
+
+    It 'allows an unsigned file by hash and Windows programs one by one' {
+        InModuleScope WinBaseline {
+            $script = Get-WBAppLockerCandidate -Path $env:WINBASELINE_RULETEST
+            $script.Collection | Should Be 'Script'
+            $script.Kind | Should Be 'Hash'
+            $exe = Get-WBAppLockerCandidate -Path "$env:SystemRoot\explorer.exe"
+            $exe.Kind | Should Be 'Publisher'
+            $exe.Product | Should Match 'EXPLORER\.EXE$'
+        }
+    }
+    It 'produces a policy that Windows accepts and that allows the file' {
+        InModuleScope WinBaseline {
+            $candidate = Get-WBAppLockerCandidate -Path $env:WINBASELINE_RULETEST
+            $rules = @(ConvertTo-WBAppLockerRuleSet "<AppLockerPolicy Version=`"1`"><RuleCollection Type=`"Script`">$($candidate.Xml)</RuleCollection></AppLockerPolicy>")
+            $policy = Join-Path $TestDrive 'with-rule.xml'
+            Get-WBAppLockerXml -Mode Enforce -Rule $rules | Set-Content $policy -Encoding UTF8
+            "$((Test-AppLockerPolicy -XmlPolicy $policy -Path $env:WINBASELINE_RULETEST -User Everyone).PolicyDecision)" | Should Be 'Allowed'
+        }
+    }
+    It 'rejects rule files that allow too much' {
+        InModuleScope WinBaseline {
+            $wrap = { param($rule) "<AppLockerPolicy Version=`"1`"><RuleCollection Type=`"Exe`">$rule</RuleCollection></AppLockerPolicy>" }
+            $path = '<FilePathRule Id="a" Name="p" UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePathCondition Path="*" /></Conditions></FilePathRule>'
+            { ConvertTo-WBAppLockerRuleSet (& $wrap $path) } | Should Throw
+            $any = New-WBAppLockerRuleXml -Name 'any' -Publisher @{ PublisherName = '*'; ProductName = '*'; BinaryName = '*' }
+            { ConvertTo-WBAppLockerRuleSet (& $wrap $any) } | Should Throw
+            $deny = (New-WBAppLockerRuleXml -Name 'd' -Publisher @{ PublisherName = 'O=A'; ProductName = 'B'; BinaryName = '*' }) -replace 'Action="Allow"', 'Action="Deny"'
+            { ConvertTo-WBAppLockerRuleSet (& $wrap $deny) } | Should Throw
+        }
+    }
+    It 'reads the file name from an AppLocker event and skips PowerShell probes' {
+        InModuleScope WinBaseline {
+            $event = '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><UserData><RuleAndFileData xmlns="x"><FilePath>{0}</FilePath></RuleAndFileData></UserData></Event>'
+            ConvertFrom-WBAppLockerEventXml ($event -f '%SYSTEM32%\notepad.exe') | Should Be "$env:SystemRoot\System32\notepad.exe"
+            ConvertFrom-WBAppLockerEventXml ($event -f '%OSDRIVE%\TEMP\__PSSCRIPTPOLICYTEST_a.ps1') | Should BeNullOrEmpty
+        }
+    }
+}

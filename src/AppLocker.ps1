@@ -17,7 +17,11 @@ function Get-WBAppLockerXml {
     .SYNOPSIS
     Builds the policy: standard users run only what is installed in Windows and Program Files; administrators run anything.
     #>
-    param([ValidateSet('Audit', 'Enforce')][string]$Mode = 'Audit')
+    param(
+        [ValidateSet('Audit', 'Enforce')][string]$Mode = 'Audit',
+        # Collected rules (see AppLockerRules.ps1) to allow on top of the built-in ones.
+        [object[]]$Rule = @()
+    )
     $enforcement = if ($Mode -eq 'Enforce') { 'Enabled' } else { 'AuditOnly' }
     $everyone = 'S-1-1-0'
     $admins = 'S-1-5-32-544'
@@ -38,6 +42,7 @@ function Get-WBAppLockerXml {
         # Defender keeps its updated programs outside Program Files; without this rule parts of it are blocked.
         if ($type -eq 'Exe') { $rules = @($rules) + (& $pathRule 'Microsoft Defender platform' $everyone '%OSDRIVE%\ProgramData\Microsoft\Windows Defender\Platform\*' $null) }
         $all = if ($type -eq 'Msi') { '*.*' } else { '*' }
+        $rules = @($rules) + @($Rule | Where-Object { $_.Collection -eq $type } | ForEach-Object { $_.Xml })
         "<RuleCollection Type=`"$type`" EnforcementMode=`"$enforcement`">$($rules -join '')$(& $pathRule 'Administrators' $admins $all $null)</RuleCollection>"
     }
 
@@ -99,7 +104,7 @@ function Enable-WBAppLocker {
     }
 
     $policy = Join-Path $root 'applocker-policy.xml'
-    Get-WBAppLockerXml -Mode $Mode | Set-Content $policy -Encoding UTF8
+    Get-WBAppLockerXml -Mode $Mode -Rule @(Get-WBAppLockerRule) | Set-Content $policy -Encoding UTF8
     Set-AppLockerPolicy -XmlPolicy $policy -ErrorAction Stop
     Enable-WBAppIdService
     Start-Service AppIDSvc -ErrorAction Stop

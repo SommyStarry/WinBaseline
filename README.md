@@ -4,7 +4,7 @@ Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Wind
 
 Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copied into this repository.
 
-> **Test in a virtual machine first.** Apply and Restore have been run end to end with the 26H2 baseline in one VirtualBox VM (Windows 11 build 26300): 425 of 425 settings passed after Apply, and after Restore and a reboot the registry values, security policy and audit policy matched the backup. AppLocker audit, enforcement and removal were also run in that VM. **Not tested:** applying 24H2 or 25H2, physical hardware, domain members, rolling back through System Restore, and Credential Guard actually running.
+> **Test in a virtual machine first.** Apply and Restore have been run end to end with the 26H2 baseline in one VirtualBox VM (Windows 11 build 26300): 425 of 425 settings passed after Apply, and after Restore and a reboot the registry values, security policy and audit policy matched the backup. AppLocker audit, enforcement, removal and the collected publisher and hash rules were also run in that VM. **Not tested:** applying 24H2 or 25H2, physical hardware, domain members, rolling back through System Restore, and Credential Guard actually running.
 
 ![WinBaseline window](docs/screenshot.png)
 
@@ -68,6 +68,20 @@ Disable-WBAppLocker             # back to the policy that existed before
 ```
 
 In the window: the **AppLocker** button.
+
+### Allowing what you need
+
+1. Turn on audit mode and work as usual **under standard accounts** for a few days. Programs run by administrators match the administrators rule and are not reported.
+2. **Collect rules from events** lists what would have been blocked. Nothing is preselected: tick only what you know and trust.
+3. Signed files are allowed by publisher and product (updates keep working; for files that are part of Windows only that one program). Unsigned files, and signed ones without a product name, are allowed by hash and need a new rule after every update. Files that are already gone are listed but cannot be allowed. A single file can also be added with **Allow a program from a file**.
+4. Turn audit or blocking on again: collected rules take effect only then.
+
+**Save rules to a file** and **Load rules from a file** move them to another computer. Only publisher and hash rules that allow Everyone are accepted from a file, and whoever wrote the file decides what standard users may run: load only your own. The rules are kept in `%ProgramData%\WinBaseline\applocker-rules.xml`, also after the policy is removed.
+
+```powershell
+Get-WBAppLockerCandidate | Out-GridView -PassThru | ForEach-Object { Add-WBAppLockerRule -Candidate $_ }
+Export-WBAppLockerRule -Path .\rules.xml    # on the other computer: Import-WBAppLockerRule -Path .\rules.xml
+```
 
 Standard users may run programs from Windows and Program Files (without the known user-writable folders) and from the Microsoft Defender platform folder, installers from the Windows Installer cache and signed Store apps. Administrators may run anything. DLL rules are not used.
 

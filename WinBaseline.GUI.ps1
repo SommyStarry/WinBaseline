@@ -144,6 +144,8 @@ function Update-Texts {
     $btnAppLocker.Text = $L.appLocker
     $miAudit.Text = $L.appLockerAudit; $miEnforce.Text = $L.appLockerEnforce
     $miEvents.Text = $L.appLockerEvents; $miRemove.Text = $L.appLockerRemove
+    $miCollect.Text = $L.rulesCollect; $miAddFile.Text = $L.rulesAddFile; $miDelete.Text = $L.rulesDelete
+    $miSave.Text = $L.rulesSave; $miLoad.Text = $L.rulesLoad
     foreach ($c in $columns) { $grid.Columns[$c].HeaderText = $L."col$c" }
     $admin = Test-WBAdmin
     $btnElevate.Visible = -not $admin
@@ -272,6 +274,12 @@ $miAudit = $menu.Items.Add('audit')
 $miEnforce = $menu.Items.Add('enforce')
 $miEvents = $menu.Items.Add('events')
 $miRemove = $menu.Items.Add('remove')
+[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+$miCollect = $menu.Items.Add('collect')
+$miAddFile = $menu.Items.Add('file')
+$miDelete = $menu.Items.Add('delete')
+$miSave = $menu.Items.Add('save')
+$miLoad = $menu.Items.Add('load')
 
 function Enable-AppLockerFromMenu([string]$mode, [string]$question) {
     if ((Show-Message $question 'YesNo' 'Warning') -ne 'Yes') { return }
@@ -290,8 +298,97 @@ $miRemove.add_Click({
     if ((Show-Message $L.confirmRemove 'YesNo' 'Question') -ne 'Yes') { return }
     Invoke-Guarded { Invoke-Background 'Disable-WBAppLocker' @{ Confirm = $false } }
 })
+# Shows rules or candidates with check boxes, nothing preselected, and returns the checked ones.
+function Select-Rule([string]$title, [string]$hint, [string]$confirm, [string[]]$headers, [object[]]$items, [scriptblock]$row) {
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = $title; $dialog.Font = $form.Font; $dialog.StartPosition = 'CenterParent'
+    $dialog.Size = New-Object System.Drawing.Size(1100, 500); $dialog.MinimizeBox = $false
+
+    $note = New-Object System.Windows.Forms.Label
+    $note.Text = $hint; $note.Dock = 'Top'; $note.Height = 58; $note.Padding = New-Object System.Windows.Forms.Padding(6)
+
+    $list = New-Object System.Windows.Forms.ListView
+    $list.View = 'Details'; $list.Dock = 'Fill'; $list.FullRowSelect = $true; $list.CheckBoxes = $true; $list.ShowItemToolTips = $true
+    foreach ($h in $headers) { [void]$list.Columns.Add($h, [int](1050 / $headers.Count)) }
+    foreach ($entry in $items) {
+        $cells = [string[]]@(& $row $entry)
+        $line = $list.Items.Add($cells[0])
+        foreach ($cell in $cells | Select-Object -Skip 1) { [void]$line.SubItems.Add($cell) }
+        $line.ToolTipText = $cells -join "`r`n"
+        $line.Tag = $entry
+    }
+    # A file that no longer exists cannot be turned into a rule.
+    $list.add_ItemCheck({ if ($this.Items[$_.Index].Tag.Kind -eq 'Unavailable') { $_.NewValue = 'Unchecked' } })
+
+    $buttons = New-Object System.Windows.Forms.FlowLayoutPanel
+    $buttons.Dock = 'Bottom'; $buttons.AutoSize = $true; $buttons.FlowDirection = 'RightToLeft'; $buttons.Padding = New-Object System.Windows.Forms.Padding(6)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = $L.cancel; $cancel.AutoSize = $true; $cancel.DialogResult = 'Cancel'
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = $confirm; $ok.AutoSize = $true; $ok.DialogResult = 'OK'
+    $buttons.Controls.AddRange(@($cancel, $ok))
+    $dialog.Controls.AddRange(@($list, $note, $buttons))
+    $dialog.CancelButton = $cancel
+
+    if ($dialog.ShowDialog($form) -eq 'OK') { foreach ($line in $list.CheckedItems) { $line.Tag } }
+    $dialog.Dispose()
+}
+
+function Add-RuleFromCandidate([object[]]$candidates) {
+    if (-not $candidates.Count) { Write-Log $L.noCandidates; Show-Message $L.noCandidates | Out-Null; return }
+    $chosen = @(Select-Rule $L.rulesTitle $L.rulesHint $L.rulesAllow @($L.colFile, $L.colSignedBy, $L.colPath, $L.colCount) $candidates {
+        param($c)
+        $by = switch ($c.Kind) { 'Publisher' { "$($c.Product) | $($c.Publisher)" } 'Hash' { $L.unsigned } default { $L.unavailable } }
+        $c.Name, $by, $c.Path, $c.Count
+    })
+    if (-not $chosen.Count) { return }
+    Invoke-Guarded {
+        Write-Log ($L.rulesAdded -f (Add-WBAppLockerRule -Candidate $chosen))
+        Show-Message $L.rulesApply | Out-Null
+    }
+}
+
+$miCollect.add_Click({
+    $script:Candidates = $null
+    Invoke-Guarded { $script:Candidates = @(Invoke-Background 'Get-WBAppLockerCandidate') }
+    if ($null -ne $script:Candidates) { Add-RuleFromCandidate $script:Candidates }
+})
+$miAddFile.add_Click({
+    $open = New-Object System.Windows.Forms.OpenFileDialog
+    $open.Filter = '*.exe;*.msi;*.ps1;*.bat;*.cmd;*.vbs;*.js|*.exe;*.com;*.msi;*.msp;*.mst;*.ps1;*.bat;*.cmd;*.vbs;*.js'
+    if ($open.ShowDialog($form) -ne 'OK') { return }
+    $script:Candidates = $null
+    Invoke-Guarded { $script:Candidates = @(Get-WBAppLockerCandidate -Path $open.FileName) }
+    if ($null -ne $script:Candidates) { Add-RuleFromCandidate $script:Candidates }
+})
+$miDelete.add_Click({
+    Invoke-Guarded {
+        $rules = @(Get-WBAppLockerRule)
+        if (-not $rules.Count) { Show-Message $L.noRules | Out-Null; return }
+        $chosen = @(Select-Rule $L.rulesDelete $L.rulesApply $L.rulesDeleteButton @($L.rulesName, $L.colKind) $rules { param($r) $r.Name, $r.Collection })
+        if ($chosen.Count) { Remove-WBAppLockerRule -Rule $chosen; Write-Log ($L.rulesRemoved -f $chosen.Count) }
+    }
+})
+$miSave.add_Click({
+    $save = New-Object System.Windows.Forms.SaveFileDialog
+    $save.Filter = 'XML (*.xml)|*.xml'; $save.FileName = 'WinBaseline-applocker-rules'; $save.InitialDirectory = Get-WBUserDesktop
+    if ($save.ShowDialog($form) -ne 'OK') { return }
+    Invoke-Guarded { Export-WBAppLockerRule -Path $save.FileName; Write-Log ($L.rulesSaved -f $save.FileName) }
+})
+$miLoad.add_Click({
+    $open = New-Object System.Windows.Forms.OpenFileDialog
+    $open.Filter = 'XML (*.xml)|*.xml'; $open.InitialDirectory = Get-WBUserDesktop
+    if ($open.ShowDialog($form) -ne 'OK') { return }
+    # Whoever wrote the file decides what standard users may run.
+    if ((Show-Message ($L.confirmLoad -f $open.FileName) 'YesNo' 'Warning') -ne 'Yes') { return }
+    Invoke-Guarded {
+        Write-Log ($L.rulesAdded -f (Import-WBAppLockerRule -Path $open.FileName))
+        Show-Message $L.rulesApply | Out-Null
+    }
+})
 $btnAppLocker.add_Click({
     $admin = Test-WBAdmin
+    foreach ($item in $miCollect, $miAddFile, $miDelete, $miLoad) { $item.Enabled = $admin }
     $miAudit.Enabled = $admin; $miEnforce.Enabled = $admin
     $miRemove.Enabled = $admin -and (Test-WBAppLockerBackup)
     $menu.Show($btnAppLocker, 0, $btnAppLocker.Height)
