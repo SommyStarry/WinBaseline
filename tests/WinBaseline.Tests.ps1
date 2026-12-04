@@ -514,3 +514,9 @@ InModuleScope WinBaseline {
         }
     }
 }
+
+Describe 'Launcher' {
+    It 'starts the window through conhost, so that no Terminal window is left to be closed' {
+        (Get-Content (Join-Path $PSScriptRoot '..\Run GUI.bat') -Raw) | Should Match '(?m)^start "" conhost\.exe powershell .*-WindowStyle Hidden'
+    }
+}
