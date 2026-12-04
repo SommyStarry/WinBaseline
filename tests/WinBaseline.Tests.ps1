@@ -254,3 +254,36 @@ InModuleScope WinBaseline {
         }
     }
 }
+Describe 'Log file' {
+    It 'creates the folder and appends lines' {
+        $path = Join-Path $TestDrive 'logs\a.log'
+        Write-WBLog -Message 'one' -Path $path
+        Write-WBLog -Message 'two' -Path $path
+        @(Get-Content $path).Count | Should Be 2
+    }
+    It 'does not throw when the log cannot be written' {
+        { Write-WBLog -Message 'x' -Path $TestDrive.FullName } | Should Not Throw
+    }
+}
+
+Describe 'Background operation' {
+    It 'runs a listed function in another runspace and returns its error message' {
+        $worker = [powershell]::Create()
+        try {
+            [void]$worker.AddCommand('Import-Module').AddParameter('Name', (Join-Path $PSScriptRoot '..\WinBaseline.psm1'))
+            [void]$worker.Invoke()
+            $worker.Commands.Clear()
+            [void]$worker.AddCommand('Invoke-WBOperation').AddParameter('Name', 'Restore-WBState').AddParameter('Parameter', @{ BackupPath = 'Z:\nothing'; Confirm = $false })
+            { $worker.Invoke() } | Should Throw
+        } finally { $worker.Dispose() }
+    }
+    It 'refuses a function that is not listed' {
+        { Invoke-WBOperation -Name 'Remove-Item' } | Should Throw
+    }
+}
+
+Describe 'Comparison with a missing backup' {
+    It 'throws instead of listing everything as different' {
+        { Compare-WBBackup -BackupPath (Join-Path $TestDrive 'none') } | Should Throw 'No backup'
+    }
+}

@@ -6,6 +6,18 @@ Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copi
 
 > **Test in a virtual machine first.** Apply and Restore have been run end to end with the 26H2 baseline in one VirtualBox VM (Windows 11 build 26300): 425 of 425 settings passed after Apply, and after Restore and a reboot the registry values, security policy and audit policy matched the backup. **Not tested:** applying 24H2 or 25H2, physical hardware, domain members, rolling back through System Restore, AppLocker, and Credential Guard actually running.
 
+![WinBaseline window](docs/screenshot.png)
+
+*Check result on a Windows 11 virtual machine without the baseline applied.*
+
+## Install
+
+1. Download `WinBaseline-<version>.zip` from [Releases](https://github.com/SommyStarry/WinBaseline/releases).
+2. Before unpacking: right-click the archive, **Properties**, tick **Unblock**. Otherwise Windows may warn about files from the internet.
+3. Unpack to a folder only administrators can write to, for example under `C:\Program Files`, and run `Run GUI.bat`.
+
+The scripts are not code-signed; `Run GUI.bat` starts them with `-ExecutionPolicy Bypass`.
+
 ## Features
 
 - Baselines 24H2, 25H2 and 26H2 (v2), downloaded from `download.microsoft.com` and verified against pinned SHA-256 hashes. `LGPO.exe` must also carry a valid Microsoft signature.
@@ -31,7 +43,7 @@ $backup = Invoke-WBBaseline -Version 25H2
 Restore-WBState -BackupPath $backup
 ```
 
-Data (downloads, extracted packages, backups) lives in `%ProgramData%\WinBaseline`.
+Data (downloads, extracted packages, backups) lives in `%ProgramData%\WinBaseline`. The window writes a monthly log to `logs` in that folder when elevated, otherwise to `%LOCALAPPDATA%\WinBaseline\logs`.
 
 ## Optional: AppLocker
 

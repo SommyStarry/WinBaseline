@@ -65,11 +65,46 @@ $summary = New-Object System.Windows.Forms.Label
 $summary.Dock = 'Bottom'; $summary.Height = 28; $summary.TextAlign = 'MiddleLeft'
 $summary.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
 
-$form.Controls.AddRange(@($grid, $summary, $log, $top))
+$bar = New-Object System.Windows.Forms.ProgressBar
+$bar.Dock = 'Bottom'; $bar.Height = 6; $bar.Style = 'Marquee'; $bar.MarqueeAnimationSpeed = 30; $bar.Visible = $false
+
+$form.Controls.AddRange(@($grid, $bar, $summary, $log, $top))
+$script:Busy = $false
+$script:LogPath = Get-WBLogPath
 
 function Write-Log([string]$message) {
     $log.AppendText("$(Get-Date -Format 'HH:mm:ss')  $message`r`n")
-    [System.Windows.Forms.Application]::DoEvents()
+    Write-WBLog -Message $message -Path $script:LogPath
+}
+
+# Runs a module function in a background runspace and keeps the window responsive meanwhile.
+function Invoke-Background([string]$name, [hashtable]$parameter = @{}) {
+    $queue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+    $worker = [powershell]::Create()
+    [void]$worker.AddCommand('Import-Module').AddParameter('Name', (Join-Path $PSScriptRoot 'WinBaseline.psm1'))
+    # Imported in its own call: in a two-statement pipeline a thrown error would not reach EndInvoke.
+    [void]$worker.Invoke()
+    $worker.Commands.Clear()
+    [void]$worker.AddCommand('Invoke-WBOperation').AddParameter('Name', $name).AddParameter('Parameter', $parameter).AddParameter('ProgressQueue', $queue)
+    $line = $null
+    try {
+        $handle = $worker.BeginInvoke()
+        do {
+            $finished = $handle.IsCompleted
+            while ($queue.TryDequeue([ref]$line)) { Write-Log $line }
+            [System.Windows.Forms.Application]::DoEvents()
+            if (-not $finished) { Start-Sleep -Milliseconds 50 }
+        } until ($finished)
+        try { $worker.EndInvoke($handle) }
+        catch {
+            # Report the module's own message, not the "Exception calling EndInvoke" wrapper.
+            $inner = $_.Exception
+            while ($inner.InnerException) { $inner = $inner.InnerException }
+            throw $inner.Message
+        } finally {
+            foreach ($e in $worker.Streams.Error) { Write-WBLog -Message "Non-terminating: $e" -Path $script:LogPath }
+        }
+    } finally { $worker.Dispose() }
 }
 
 function Show-Message([string]$text, [string]$buttons = 'OK', [string]$icon = 'Information') {
@@ -114,23 +149,21 @@ function Update-Texts {
 
 # Runs an action with a busy cursor, all buttons disabled and errors shown to the user.
 function Invoke-Guarded([scriptblock]$action) {
-    $top.Enabled = $false; $form.UseWaitCursor = $true
+    $top.Enabled = $false; $form.UseWaitCursor = $true; $bar.Visible = $true; $script:Busy = $true
     Write-Log $L.working
     try { & $action; Write-Log $L.ready }
     catch { Write-Log "$($L.error): $($_.Exception.Message)"; Show-Message $_.Exception.Message 'OK' 'Error' | Out-Null }
-    finally { $top.Enabled = $true; $form.UseWaitCursor = $false }
+    finally { $top.Enabled = $true; $form.UseWaitCursor = $false; $bar.Visible = $false; $script:Busy = $false }
 }
 
 function Invoke-Check {
     $version = [string]$cmbBaseline.SelectedItem
-    if (-not (Get-WBBaselinePath -Version $version)) { Install-WBBaseline -Version $version | Out-Null }
-    $script:Results = @(Test-WBCompliance -Version $version | Sort-Object Status, Kind, Name)
+    $script:Results = @(Invoke-Background 'Invoke-WBCheck' @{ Version = $version })
     Update-Grid
 }
 
-$progress = { param($message) Write-Log $message }
 
-$btnDownload.add_Click({ Invoke-Guarded { Install-WBBaseline -Version ([string]$cmbBaseline.SelectedItem) | ForEach-Object { Write-Log $_ } } })
+$btnDownload.add_Click({ Invoke-Guarded { Invoke-Background 'Install-WBBaseline' @{ Version = [string]$cmbBaseline.SelectedItem } | ForEach-Object { Write-Log $_ } } })
 $btnCheck.add_Click({ Invoke-Guarded { Invoke-Check } })
 $btnApply.add_Click({
     $version = [string]$cmbBaseline.SelectedItem
@@ -138,7 +171,7 @@ $btnApply.add_Click({
     $mismatch = (Get-WBMatchingVersion) -ne $version
     if ($mismatch -and (Show-Message ($L.mismatch -f $version) 'YesNo' 'Warning') -ne 'Yes') { return }
     Invoke-Guarded {
-        Invoke-WBBaseline -Version $version -AllowVersionMismatch:$mismatch -OnProgress $progress -Confirm:$false | Out-Null
+        Invoke-Background 'Invoke-WBBaseline' @{ Version = $version; AllowVersionMismatch = $mismatch; Confirm = $false } | Out-Null
         Invoke-Check
         Show-Message $L.reboot | Out-Null
     }
@@ -182,7 +215,7 @@ $btnRestore.add_Click({
     if (-not $chosen) { return }
     if ((Show-Message ($L.confirmRestore -f $chosen.Name) 'YesNo' 'Warning') -ne 'Yes') { return }
     Invoke-Guarded {
-        Restore-WBState -BackupPath $chosen.Path -OnProgress $progress -Confirm:$false
+        Invoke-Background 'Restore-WBState' @{ BackupPath = $chosen.Path; Confirm = $false }
         Show-Message "$($L.restoreOk)`n`n$($L.reboot)" | Out-Null
         Invoke-Check
     }
@@ -215,20 +248,20 @@ $miRemove = $menu.Items.Add('remove')
 
 function Enable-AppLockerFromMenu([string]$mode, [string]$question) {
     if ((Show-Message $question 'YesNo' 'Warning') -ne 'Yes') { return }
-    Invoke-Guarded { Enable-WBAppLocker -Mode $mode -Confirm:$false }
+    Invoke-Guarded { Invoke-Background 'Enable-WBAppLocker' @{ Mode = $mode; Confirm = $false } }
 }
 $miAudit.add_Click({ Enable-AppLockerFromMenu 'Audit' $L.confirmAudit })
 $miEnforce.add_Click({ Enable-AppLockerFromMenu 'Enforce' $L.confirmEnforce })
 $miEvents.add_Click({
     Invoke-Guarded {
-        $events = @(Get-WBAppLockerEvent)
+        $events = @(Invoke-Background 'Get-WBAppLockerEvent')
         if (-not $events.Count) { Write-Log $L.noEvents }
         foreach ($e in $events | Select-Object -First 200) { Write-Log "$($e.Time)  $($e.Result)  $($e.Message)" }
     }
 })
 $miRemove.add_Click({
     if ((Show-Message $L.confirmRemove 'YesNo' 'Question') -ne 'Yes') { return }
-    Invoke-Guarded { Disable-WBAppLocker -Confirm:$false }
+    Invoke-Guarded { Invoke-Background 'Disable-WBAppLocker' @{ Confirm = $false } }
 })
 $btnAppLocker.add_Click({
     $admin = Test-WBAdmin
@@ -241,7 +274,11 @@ $chkFailed.add_CheckedChanged({ Update-Grid })
 $cmbLanguage.add_SelectedIndexChanged({ Import-Strings ([string]$cmbLanguage.SelectedItem); Update-Texts })
 $cmbBaseline.add_SelectedIndexChanged({ $script:Results = @(); Update-Grid })
 
+# Closing the window in the middle of Apply or Restore would leave the system half changed.
+$form.add_FormClosing({ if ($script:Busy) { $_.Cancel = $true; Write-Log $L.busyClose } })
+
 Update-Texts
+Write-Log ($L.logFile -f $script:LogPath)
 
 if ($Screenshot) {
     if (Get-WBBaselinePath -Version ([string]$cmbBaseline.SelectedItem)) { Invoke-Check }

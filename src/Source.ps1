@@ -138,3 +138,18 @@ function Get-WBGpoList {
         }
     } | Sort-Object Name
 }
+
+# Elevated runs log into the protected data folder; others into the user profile.
+function Get-WBLogPath {
+    $root = if (Test-WBAdmin) { Initialize-WBDataRoot } else { Join-Path $env:LOCALAPPDATA 'WinBaseline' }
+    Join-Path $root "logs\$(Get-Date -Format 'yyyy-MM').log"
+}
+
+function Write-WBLog {
+    param([Parameter(Mandatory)][string]$Message, [Parameter(Mandatory)][string]$Path)
+    # A log that cannot be written must never stop the operation being logged.
+    try {
+        New-Item -ItemType Directory -Path (Split-Path $Path) -Force -ErrorAction Stop | Out-Null
+        Add-Content -LiteralPath $Path -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $Message" -Encoding UTF8 -ErrorAction Stop
+    } catch { Write-Verbose "Log not written: $($_.Exception.Message)" }
+}

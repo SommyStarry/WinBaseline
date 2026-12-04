@@ -164,6 +164,7 @@ function Compare-WBBackup {
     Lists what on this machine differs from a backup. Changes nothing. Returns nothing when everything matches.
     #>
     param([Parameter(Mandatory)][string]$BackupPath)
+    if (-not (Test-Path (Join-Path $BackupPath 'state.json'))) { throw "No backup in $BackupPath." }
     $state = Get-Content (Join-Path $BackupPath 'state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $system = Get-WBSystemState
     if (-not $system) { throw 'Administrator rights are required.' }
