@@ -27,6 +27,9 @@ jobs:
         run: |
           Import-Module Pester -RequiredVersion 3.4.0
           $result = Invoke-Pester .\tests -PassThru
+          foreach ($test in $result.TestResult | Where-Object { -not $_.Passed }) {
+            Write-Host "::error title=$($test.Describe): $($test.Name)::$($test.FailureMessage -replace '\r?\n', ' ')"
+          }
           if ($result.FailedCount) { exit 1 }
 
   release:
