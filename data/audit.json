@@ -22,7 +22,11 @@
       "uac": ["User Account Control", "Without UAC programs get administrator rights silently.", "Turn UAC on."],
       "rdp": ["Remote Desktop", "A frequent entry point for password attacks.", "Turn it off if unused; otherwise require NLA and limit who can reach it."],
       "smb1": ["SMB1 protocol", "An obsolete protocol with well-known attacks.", "Disable SMB1."],
-      "shares": ["Shared folders", "Shares can expose data to the network.", "Review each share and its permissions."]
+      "shares": ["Shared folders", "Shares can expose data to the network.", "Review each share and its permissions."],
+      "kms": ["Windows and Office activation", "Unofficial activators run with full rights and often carry malware. A corporate KMS server is legitimate; the signs need checking.", "Compare the KMS server with your licensing records; remove unofficial activators and check the computer for malware."],
+      "tasks": ["Scheduled tasks", "A common way for malware to survive restarts.", "Check who created each listed task and why; remove the unexplained ones."],
+      "unsigned": ["Unsigned programs that start or run", "An unsigned file may have been replaced or planted. A missing signature alone does not prove it is harmful.", "Identify each file; check its origin and hash."],
+      "sysinternals": ["Traces of Sysinternals tools", "Legitimate for administrators, also used by attackers. No traces does not prove the tools were never run.", "Confirm that an administrator ran them at that time."]
     }
   },
   "ru": {
@@ -48,7 +52,11 @@
       "uac": ["Контроль учётных записей (UAC)", "Без него программы молча получают права администратора.", "Включить UAC."],
       "rdp": ["Удалённый рабочий стол", "Частая точка входа при подборе паролей.", "Отключить, если не нужен; иначе требовать NLA и ограничить доступ."],
       "smb1": ["Протокол SMB1", "Устаревший протокол с известными атаками.", "Отключить SMB1."],
-      "shares": ["Общие папки", "Могут открывать данные в сеть.", "Проверить каждую папку и права на неё."]
+      "shares": ["Общие папки", "Могут открывать данные в сеть.", "Проверить каждую папку и права на неё."],
+      "kms": ["Активация Windows и Office", "Неофициальные активаторы работают с полными правами и часто содержат вредоносный код. Корпоративный KMS законен; признаки нужно проверить.", "Сверить KMS-сервер с учётом лицензий; удалить неофициальные активаторы и проверить компьютер на вредоносное ПО."],
+      "tasks": ["Задачи планировщика", "Частый способ вредоносной программы пережить перезагрузку.", "Выяснить, кто и зачем создал каждую задачу; необъяснимые удалить."],
+      "unsigned": ["Неподписанные программы в автозапуске и процессах", "Неподписанный файл могли подменить или подбросить. Само отсутствие подписи не доказывает вред.", "Опознать каждый файл, проверить происхождение и хеш."],
+      "sysinternals": ["Следы утилит Sysinternals", "Законны у администраторов, но ими пользуются и атакующие. Отсутствие следов не доказывает, что их не запускали.", "Убедиться, что в это время их запускал администратор."]
     }
   },
   "uk": {
@@ -74,7 +82,11 @@
       "uac": ["Контроль облікових записів (UAC)", "Без нього програми мовчки отримують права адміністратора.", "Увімкнути UAC."],
       "rdp": ["Віддалений робочий стіл", "Часта точка входу під час підбору паролів.", "Вимкнути, якщо не потрібен; інакше вимагати NLA та обмежити доступ."],
       "smb1": ["Протокол SMB1", "Застарілий протокол із відомими атаками.", "Вимкнути SMB1."],
-      "shares": ["Спільні папки", "Можуть відкривати дані в мережу.", "Перевірити кожну папку та права на неї."]
+      "shares": ["Спільні папки", "Можуть відкривати дані в мережу.", "Перевірити кожну папку та права на неї."],
+      "kms": ["Активація Windows та Office", "Неофіційні активатори працюють з повними правами й часто містять шкідливий код. Корпоративний KMS законний; ознаки треба перевірити.", "Звірити KMS-сервер з обліком ліцензій; видалити неофіційні активатори та перевірити комп'ютер на шкідливе ПЗ."],
+      "tasks": ["Завдання планувальника", "Частий спосіб шкідливої програми пережити перезавантаження.", "З'ясувати, хто й навіщо створив кожне завдання; незрозумілі видалити."],
+      "unsigned": ["Непідписані програми в автозапуску та процесах", "Непідписаний файл могли підмінити або підкинути. Сама відсутність підпису не доводить шкоду.", "Впізнати кожен файл, перевірити походження та хеш."],
+      "sysinternals": ["Сліди утиліт Sysinternals", "Законні в адміністраторів, але ними користуються й нападники. Відсутність слідів не доводить, що їх не запускали.", "Переконатися, що в цей час їх запускав адміністратор."]
     }
   }
 }

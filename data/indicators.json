@@ -1,0 +1,7 @@
+﻿{
+  "activatorNames": ["KMSpico", "KMSAuto", "AutoKMS", "AAct", "KMSEldi", "SECOH-QAD", "vlmcsd", "KMS_VL_ALL"],
+  "activatorHooks": ["SppExtComObj.exe", "osppsvc.exe", "sppsvc.exe"],
+  "sysinternalsTools": ["Autoruns", "Autorunsc", "Procmon", "Procexp", "PsExec", "PsExesvc", "ProcDump", "SDelete", "TCPView", "AccessChk", "PsLoggedOn", "PsKill"],
+  "sysinternalsSensitive": ["PsExec", "PsExesvc", "ProcDump", "SDelete"],
+  "taskArguments": ["(^|\\s)[-/]e(nc|ncodedcommand)?\\s", "(^|\\s)[-/]w(indowstyle)?\\s+hidden", "https?://"]
+}

@@ -337,11 +337,51 @@ InModuleScope WinBaseline {
             (Invoke-WBAuditCheck 'x' { Write-Error 'denied' }).Status | Should Be 'Unknown'
         }
         It 'has a title, risk and action in every language for every check' {
-            $ids = [regex]::Matches((Get-Content "$script:ModuleRoot\src\Audit.ps1" -Raw), "Invoke-WBAuditCheck '(\w+)'") | ForEach-Object { $_.Groups[1].Value }
+            $ids = [regex]::Matches(((Get-Content "$script:ModuleRoot\src\Audit.ps1", "$script:ModuleRoot\src\Traces.ps1" -Raw) -join "`n"), "Invoke-WBAuditCheck '(\w+)'") | ForEach-Object { $_.Groups[1].Value }
             $texts = Get-Content "$script:ModuleRoot\data\audit.json" -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($language in 'en', 'ru', 'uk') {
                 foreach ($id in $ids) { @($texts.$language.checks.$id).Count | Should Be 3 }
             }
+        }
+    }
+}
+
+InModuleScope WinBaseline {
+    Describe 'Traces' {
+        It 'takes the program file from a command line' {
+            Resolve-WBExecutablePath "$env:SystemRoot\System32\svchost.exe -k netsvcs" | Should Be "$env:SystemRoot\System32\svchost.exe"
+            Resolve-WBExecutablePath '"%SystemRoot%\System32\notepad.exe" /x' | Should Be "$env:SystemRoot\System32\notepad.exe"
+            Resolve-WBExecutablePath 'C:\no such\file.exe' | Should BeNullOrEmpty
+        }
+        It 'knows places ordinary users can write to' {
+            Test-WBUserWritablePath 'C:\Users\a\AppData\x.exe' | Should Be $true
+            Test-WBUserWritablePath 'C:\Program Files\x.exe' | Should Be $false
+        }
+        It 'treats a KMS server on this computer as suspicious' {
+            Test-WBKmsLocalHost '127.0.0.2' | Should Be $true
+            Test-WBKmsLocalHost 'kms.corp.example' | Should Be $false
+        }
+        It 'matches encoded and hidden task arguments only' {
+            $patterns = (Get-WBIndicator).taskArguments
+            $hit = { param($a) @($patterns | Where-Object { "$a " -match $_ }).Count -gt 0 }
+            & $hit '-enc AAAA' | Should Be $true
+            & $hit '-WindowStyle Hidden -File a' | Should Be $true
+            & $hit '/quiet /update' | Should Be $false
+        }
+    }
+}
+
+InModuleScope WinBaseline {
+    Describe 'Task grading' {
+        It 'does not alarm on a signed program in a user folder' {
+            Get-WBTaskStatus -ThirdParty $true -OddArguments $false -Writable $true -Signature 'Valid' | Should Be 'Warning'
+        }
+        It 'alarms on an unsigned program in a user folder or hidden third-party commands' {
+            Get-WBTaskStatus -ThirdParty $false -OddArguments $false -Writable $true -Signature 'NotSigned' | Should Be 'Problem'
+            Get-WBTaskStatus -ThirdParty $true -OddArguments $true -Writable $false | Should Be 'Problem'
+        }
+        It 'ignores ordinary Windows tasks' {
+            Get-WBTaskStatus -ThirdParty $false -OddArguments $true -Writable $false | Should Be 'OK'
         }
     }
 }

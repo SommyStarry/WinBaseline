@@ -203,6 +203,6 @@ function Get-WBAudit {
             domain    = $(if ($computer.PartOfDomain) { $computer.Domain } else { "workgroup $($computer.Workgroup)" })
         }
         Software  = @(Get-WBInstalledSoftware)
-        Findings  = @(Get-WBSecurityFinding)
+        Findings  = @(Get-WBSecurityFinding) + @(Get-WBTraceFinding)
     }
 }
