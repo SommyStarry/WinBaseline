@@ -99,6 +99,8 @@ InModuleScope WinBaseline {
         Mock Test-WBAdmin { $true }
         Mock Get-WBUserSid { 'S-1-5-21-1-2-3-1000' }
         Mock Remove-Item { }
+        Mock Compare-WBBackup { }
+        Mock Get-WBBackup { }
         Mock Copy-Item { }
         Mock Read-WBInfFile { @{ 'Privilege Rights' = @{} } }
         $script:calls = @()
@@ -181,6 +183,74 @@ InModuleScope WinBaseline {
             New-WBRestorePoint -Drive 'C:' | Should Match '^WinBaseline '
             Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $Arguments -contains '/maxsize=10GB' }
             Assert-MockCalled Remove-ItemProperty -Times 1 -Scope It
+        }
+    }
+}
+
+InModuleScope WinBaseline {
+    Describe 'Backup list' {
+        $root = Join-Path $TestDrive 'data'
+        foreach ($name in '20260101-000000', '20260102-000000', '20260103-000000') {
+            New-Item -ItemType Directory "$root\backup\$name" -Force | Out-Null
+            '{"Created":"2026-01-01T00:00:00","Version":"25H2"}' | Set-Content "$root\backup\$name\state.json"
+        }
+        Mock Get-WBDataRoot { $root }
+
+        It 'marks the oldest backup as the original' {
+            (Get-WBBackupInfo | Where-Object IsOriginal).Name | Should Be '20260101-000000'
+        }
+        It 'skips backups that were already rolled back' {
+            'x' | Set-Content "$root\backup\20260101-000000\restored.txt"
+            (Get-WBBackupInfo | Where-Object IsOriginal).Name | Should Be '20260102-000000'
+        }
+    }
+
+    Describe 'Keys the baseline empties' {
+        $key = 'Software\WinBaseline-Test'
+        Mock Get-WBUserSid { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+
+        It 'saves all values and puts them back with their types' {
+            try {
+                Set-WBSavedValue 'User' $key ([pscustomobject]@{ Name = 'text'; Type = 'String'; Value = 'a' })
+                Set-WBSavedValue 'User' $key ([pscustomobject]@{ Name = 'bytes'; Type = 'Binary'; Value = @(1, 2) })
+                $saved = ConvertTo-Json @(Get-WBKeyValue 'User' $key) -Depth 4 | ConvertFrom-Json
+                Remove-WBValue 'User' $key 'text'
+                Remove-WBValue 'User' $key 'bytes'
+                foreach ($v in $saved) { Set-WBSavedValue 'User' $key $v }
+                (Get-WBRegistryValue 'User' $key 'text').Value | Should Be 'a'
+                (Get-WBRegistryValue 'User' $key 'bytes').Type | Should Be 'Binary'
+                ConvertTo-WBText (Get-WBRegistryValue 'User' $key 'bytes').Value | Should Be '01-02'
+            } finally { Remove-Item "HKCU:\$key" -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
+    Describe 'Removing a value' {
+        It 'accepts a key that disappears right after the existence check' {
+            Mock Get-WBRegistryValue { [pscustomobject]@{ Exists = $true } }
+            { Remove-WBValue 'Computer' 'SOFTWARE\WinBaseline-NoSuchKey' 'x' } | Should Not Throw
+        }
+    }
+
+    Describe 'Comparison with a backup' {
+        $backup = Join-Path $TestDrive 'cmp'
+        New-Item -ItemType Directory $backup | Out-Null
+        "[System Access]`r`nMinimumPasswordLength = 0`r`n[Privilege Rights]`r`nSeDebugPrivilege = *S-1-5-32-544" | Set-Content "$backup\secpol.inf"
+        "Subcategory GUID,Setting Value`r`n{AAA},1" | Set-Content "$backup\audit.csv"
+        @{ Registry = @(@{ Scope = 'Computer'; Key = 'SOFTWARE\WinBaseline-NoSuchKey'; Name = 'x'; Exists = $false }); Keys = @(); Templates = @() } |
+            ConvertTo-Json -Depth 5 | Set-Content "$backup\state.json"
+        Mock Test-Path { $false } -ParameterFilter { $Path -like '*GroupPolicy*' }
+
+        It 'returns nothing when the machine matches' {
+            Mock Get-WBSystemState { [pscustomobject]@{ Security = (Read-WBInfFile "$backup\secpol.inf"); Audit = @{ '{aaa}' = '1' } } }
+            @(Compare-WBBackup -BackupPath $backup).Count | Should Be 0
+        }
+        It 'lists a changed account policy and audit setting' {
+            Mock Get-WBSystemState {
+                $security = Read-WBInfFile "$backup\secpol.inf"
+                $security['System Access']['MinimumPasswordLength'] = '14'
+                [pscustomobject]@{ Security = $security; Audit = @{ '{aaa}' = '3' } }
+            }
+            @(Compare-WBBackup -BackupPath $backup).Count | Should Be 2
         }
     }
 }

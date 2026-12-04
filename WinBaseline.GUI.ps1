@@ -73,7 +73,9 @@ function Write-Log([string]$message) {
 }
 
 function Show-Message([string]$text, [string]$buttons = 'OK', [string]$icon = 'Information') {
-    [System.Windows.Forms.MessageBox]::Show($form, $text, $form.Text, $buttons, $icon)
+    # In Yes/No questions the default is No: a stray Enter must not change the system.
+    $default = if ($buttons -eq 'YesNo') { 'Button2' } else { 'Button1' }
+    [System.Windows.Forms.MessageBox]::Show($form, $text, $form.Text, $buttons, $icon, $default)
 }
 
 function Update-Grid {
@@ -141,19 +143,48 @@ $btnApply.add_Click({
         Show-Message $L.reboot | Out-Null
     }
 })
+# Returns the chosen backup, or nothing. The original (state before the first Apply) is preselected.
+function Select-Backup([object[]]$backups) {
+    $dialog = New-Object System.Windows.Forms.Form
+    $dialog.Text = $L.backupTitle; $dialog.Font = $form.Font; $dialog.StartPosition = 'CenterParent'
+    $dialog.Size = New-Object System.Drawing.Size(620, 340); $dialog.MinimizeBox = $false; $dialog.MaximizeBox = $false
+
+    $list = New-Object System.Windows.Forms.ListView
+    $list.View = 'Details'; $list.Dock = 'Fill'; $list.FullRowSelect = $true; $list.MultiSelect = $false; $list.HideSelection = $false
+    [void]$list.Columns.Add($L.colDate, 170); [void]$list.Columns.Add($L.colVersion, 90); [void]$list.Columns.Add($L.colNote, 300)
+    foreach ($b in $backups) {
+        $item = $list.Items.Add(([datetime]$b.Created).ToString('yyyy-MM-dd HH:mm:ss'))
+        [void]$item.SubItems.Add([string]$b.Version)
+        [void]$item.SubItems.Add($(if ($b.IsOriginal) { $L.original } elseif ($b.Restored) { $L.restoredMark } else { '' }))
+        $item.Tag = $b
+        if ($b.IsOriginal) { $item.Selected = $true }
+    }
+    if (-not $list.SelectedItems.Count) { $list.Items[0].Selected = $true }
+
+    $buttons = New-Object System.Windows.Forms.FlowLayoutPanel
+    $buttons.Dock = 'Bottom'; $buttons.AutoSize = $true; $buttons.FlowDirection = 'RightToLeft'; $buttons.Padding = New-Object System.Windows.Forms.Padding(6)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = $L.cancel; $cancel.AutoSize = $true; $cancel.DialogResult = 'Cancel'
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = $L.restore; $ok.AutoSize = $true; $ok.DialogResult = 'OK'
+    $buttons.Controls.AddRange(@($cancel, $ok))
+    $dialog.Controls.AddRange(@($list, $buttons))
+    $dialog.AcceptButton = $ok; $dialog.CancelButton = $cancel
+
+    if ($dialog.ShowDialog($form) -eq 'OK' -and $list.SelectedItems.Count) { $list.SelectedItems[0].Tag }
+    $dialog.Dispose()
+}
+
 $btnRestore.add_Click({
-    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    $latest = Get-WBBackup | Select-Object -First 1
-    if (-not $latest) { Show-Message $L.noBackup | Out-Null; return }
-    $dialog.SelectedPath = $latest.FullName
-    if ($dialog.ShowDialog($form) -ne 'OK') { return }
-    # Only folders created by this program are accepted: they are protected by the data root ACL.
-    $chosen = Get-WBBackup | Where-Object { $_.FullName -eq $dialog.SelectedPath }
-    if (-not $chosen) { Show-Message $L.noBackup | Out-Null; return }
+    $backups = @(Get-WBBackupInfo)
+    if (-not $backups.Count) { Show-Message $L.noBackup | Out-Null; return }
+    $chosen = Select-Backup $backups
+    if (-not $chosen) { return }
     if ((Show-Message ($L.confirmRestore -f $chosen.Name) 'YesNo' 'Warning') -ne 'Yes') { return }
     Invoke-Guarded {
-        Restore-WBState -BackupPath $chosen.FullName -OnProgress $progress -Confirm:$false
-        Show-Message $L.reboot | Out-Null
+        Restore-WBState -BackupPath $chosen.Path -OnProgress $progress -Confirm:$false
+        Show-Message "$($L.restoreOk)`n`n$($L.reboot)" | Out-Null
+        Invoke-Check
     }
 })
 $btnReport.add_Click({

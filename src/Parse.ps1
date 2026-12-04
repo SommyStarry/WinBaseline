@@ -91,6 +91,20 @@ function ConvertFrom-WBInfRegistry {
     New-WBSetting 'Registry' 'Computer' $relative.Substring(0, $split) $relative.Substring($split + 1) ([int]$type) $value $Gpo
 }
 
+# Keys the baseline empties before writing its own values ("**delvals."): all their values are lost on Apply.
+function Get-WBClearedKey {
+    param([Parameter(Mandatory)][string]$BaselinePath)
+    foreach ($gpo in Get-WBGpoList -BaselinePath $BaselinePath) {
+        foreach ($pair in @(@('Machine', 'Computer'), @('User', 'User'))) {
+            $pol = Join-Path $gpo.Path "DomainSysvol\GPO\$($pair[0])\registry.pol"
+            if (-not (Test-Path -LiteralPath $pol)) { continue }
+            foreach ($r in Read-WBPolFile $pol) {
+                if ($r.Name -eq '**delvals.') { [pscustomobject]@{ Scope = $pair[1]; Key = $r.Key } }
+            }
+        }
+    }
+}
+
 # All settings a baseline expects on this kind of machine. Later GPOs and the non-domain delta override earlier ones.
 function Get-WBBaselineSetting {
     param([Parameter(Mandatory)][string]$BaselinePath, [switch]$DomainJoined)

@@ -33,12 +33,56 @@ function New-WBRestorePoint {
     $description
 }
 
+# All values of one registry key (not its subkeys).
+function Get-WBKeyValue {
+    param([string]$Scope, [string]$Key)
+    $location = Resolve-WBRegistryKey $Scope $Key
+    $handle = $location.Hive.OpenSubKey($location.Path)
+    if (-not $handle) { return }
+    try { $names = $handle.GetValueNames() } finally { $handle.Close() }
+    foreach ($name in $names) {
+        $r = Get-WBRegistryValue $Scope $Key $name
+        if ($r.Exists) { [pscustomobject]@{ Name = $name; Type = $r.Type; Value = $r.Value } }
+    }
+}
+
+# A value read back from state.json, in the .NET type the registry expects.
+function ConvertFrom-WBSavedValue {
+    param([string]$Type, $Value)
+    switch ($Type) {
+        'DWord' { [int]$Value }
+        'QWord' { [long]$Value }
+        'MultiString' { , [string[]]@($Value) }
+        'Binary' { , [byte[]]@($Value) }
+        default { [string]$Value }
+    }
+}
+
+function Set-WBSavedValue {
+    param([string]$Scope, [string]$Key, $Saved)
+    $location = Resolve-WBRegistryKey $Scope $Key
+    $value = ConvertFrom-WBSavedValue $Saved.Type $Saved.Value
+    $handle = $location.Hive.CreateSubKey($location.Path)
+    try { $handle.SetValue($Saved.Name, $value, [Microsoft.Win32.RegistryValueKind]$Saved.Type) } finally { $handle.Close() }
+}
+
+function Remove-WBValue {
+    param([string]$Scope, [string]$Key, [string]$Name)
+    if (-not (Get-WBRegistryValue $Scope $Key $Name).Exists) { return }
+    $location = Resolve-WBRegistryKey $Scope $Key
+    $handle = $location.Hive.OpenSubKey($location.Path, $true)
+    # The whole key can disappear between the check above and here.
+    if (-not $handle) { return }
+    # Windows may have removed it in the meantime, which is the state we want.
+    try { $handle.DeleteValue($Name, $false) } finally { $handle.Close() }
+}
+
 function Backup-WBState {
     <#
     .SYNOPSIS
     Saves everything Invoke-WBBaseline is about to change, so Restore-WBState can put it back.
     #>
-    param([Parameter(Mandatory)][string]$BaselinePath, [Parameter(Mandatory)][object[]]$Setting)
+    param([Parameter(Mandatory)][string]$BaselinePath, [Parameter(Mandatory)][object[]]$Setting, [string]$Version)
     $dir = Join-Path (Initialize-WBDataRoot) ('backup\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 
@@ -54,6 +98,10 @@ function Backup-WBState {
         if ($s.Kind -eq 'Service') { $key = "SYSTEM\CurrentControlSet\Services\$($s.Name)"; $name = 'Start' }
         $r = Get-WBRegistryValue $scope $key $name
         [pscustomobject]@{ Scope = $scope; Key = $key; Name = $name; Exists = $r.Exists; Type = $r.Type; Value = $r.Value }
+    }
+
+    $keys = foreach ($k in Get-WBClearedKey -BaselinePath $BaselinePath) {
+        [pscustomobject]@{ Scope = $k.Scope; Key = $k.Key; Values = @(Get-WBKeyValue $k.Scope $k.Key) }
     }
 
     $templates = foreach ($file in Get-ChildItem (Join-Path $BaselinePath 'Templates') -Recurse -File) {
@@ -72,13 +120,15 @@ function Backup-WBState {
 
     [pscustomobject]@{
         Created         = (Get-Date).ToString('s')
+        Version         = $Version
         User            = Get-WBUserSid
+        Keys            = @($keys)
         Folders         = @($folders)
         Registry        = @($registry)
         Templates       = @($templates)
         XboxTaskEnabled = [bool]($task -and $task.State -ne 'Disabled')
         Rights          = @($Setting | Where-Object Kind -eq 'Right' | ForEach-Object Name)
-    } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $dir 'state.json') -Encoding UTF8
+    } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $dir 'state.json') -Encoding UTF8
     $dir
 }
 
@@ -87,6 +137,95 @@ function Get-WBBackup {
     # state.json is written last: a folder without it is an interrupted backup.
     Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
         Where-Object { Test-Path (Join-Path $_.FullName 'state.json') } | Sort-Object Name -Descending
+}
+
+function Get-WBBackupInfo {
+    <#
+    .SYNOPSIS
+    Lists backups, newest first. IsOriginal marks the one to restore by default.
+    .DESCRIPTION
+    The original is the oldest backup not yet rolled back: later ones already contain baseline settings.
+    #>
+    $list = @(foreach ($dir in Get-WBBackup) {
+        $state = Get-Content (Join-Path $dir.FullName 'state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        [pscustomobject]@{
+            Name = $dir.Name; Path = $dir.FullName; Created = $state.Created; Version = $state.Version
+            Restored = Test-Path (Join-Path $dir.FullName 'restored.txt'); IsOriginal = $false
+        }
+    })
+    $original = $list | Where-Object { -not $_.Restored } | Select-Object -Last 1
+    if ($original) { $original.IsOriginal = $true }
+    $list
+}
+
+function Compare-WBBackup {
+    <#
+    .SYNOPSIS
+    Lists what on this machine differs from a backup. Changes nothing. Returns nothing when everything matches.
+    #>
+    param([Parameter(Mandatory)][string]$BackupPath)
+    $state = Get-Content (Join-Path $BackupPath 'state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $system = Get-WBSystemState
+    if (-not $system) { throw 'Administrator rights are required.' }
+    $describe = { param($exists, $type, $value) if ($exists) { "${type}:$(ConvertTo-WBText $value)" } else { 'absent' } }
+
+    foreach ($r in $state.Registry) {
+        $now = Get-WBRegistryValue $r.Scope $r.Key $r.Name
+        $was = & $describe $r.Exists $r.Type $(if ($r.Exists) { ConvertFrom-WBSavedValue $r.Type $r.Value })
+        $is = & $describe $now.Exists $now.Type $now.Value
+        if ($was -cne $is) { "Registry $($r.Key)\$($r.Name): saved $was, now $is" }
+    }
+    foreach ($k in $state.Keys) {
+        $was = @($k.Values | ForEach-Object { "$($_.Name)=$(& $describe $true $_.Type (ConvertFrom-WBSavedValue $_.Type $_.Value))" }) | Sort-Object
+        $is = @(Get-WBKeyValue $k.Scope $k.Key | ForEach-Object { "$($_.Name)=$(& $describe $true $_.Type $_.Value)" }) | Sort-Object
+        if (($was -join ';') -cne ($is -join ';')) { "Registry key $($k.Key): saved [$($was -join '; ')], now [$($is -join '; ')]" }
+    }
+
+    $saved = Read-WBInfFile (Join-Path $BackupPath 'secpol.inf')
+    foreach ($section in 'System Access', 'Privilege Rights') {
+        $names = @($saved[$section].Keys) + @($system.Security[$section].Keys) | Sort-Object -Unique
+        foreach ($name in $names) {
+            $was = $saved[$section][$name]; $is = $system.Security[$section][$name]
+            if ($section -eq 'Privilege Rights') { $was = ConvertTo-WBSidList $was; $is = ConvertTo-WBSidList $is }
+            if ("$was" -ne "$is") { "Security policy ${name}: saved '$was', now '$is'" }
+        }
+    }
+
+    $audit = @{}
+    foreach ($row in Import-Csv (Join-Path $BackupPath 'audit.csv')) {
+        if ($row.'Subcategory GUID') { $audit[$row.'Subcategory GUID'.ToLowerInvariant()] = $row.'Setting Value' }
+    }
+    foreach ($guid in @($audit.Keys) + @($system.Audit.Keys) | Sort-Object -Unique) {
+        if ("$($audit[$guid])" -ne "$($system.Audit[$guid])") { "Audit ${guid}: saved '$($audit[$guid])', now '$($system.Audit[$guid])'" }
+    }
+
+    foreach ($name in 'GroupPolicy', 'GroupPolicyUsers') {
+        # gpt.ini holds version counters that Windows rewrites by itself.
+        $list = {
+            param($folder)
+            if (Test-Path $folder) {
+                $full = (Get-Item $folder -Force).FullName
+                Get-ChildItem $full -Recurse -File -Force | Where-Object Name -ne 'gpt.ini' |
+                    ForEach-Object { "$($_.FullName.Substring($full.Length + 1)) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+            }
+        }
+        $was = @(& $list (Join-Path $BackupPath $name)) | Sort-Object
+        $is = @(& $list (Join-Path $env:SystemRoot "System32\$name")) | Sort-Object
+        if (($was -join ';') -ne ($is -join ';')) { "Folder ${name}: files differ from the backup" }
+    }
+
+    foreach ($t in $state.Templates) {
+        $target = Join-Path $env:SystemRoot "PolicyDefinitions\$($t.Path)"
+        if (-not $t.Existed) { if (Test-Path $target) { "Template $($t.Path): should be absent" } }
+        elseif (-not (Test-Path $target) -or (Get-FileHash $target).Hash -ne (Get-FileHash (Join-Path $BackupPath "templates\$($t.Path)")).Hash) {
+            "Template $($t.Path): differs from the backup"
+        }
+    }
+
+    if ($state.XboxTaskEnabled) {
+        $task = Get-ScheduledTask -TaskPath $script:XboxTaskPath -TaskName $script:XboxTaskName -ErrorAction SilentlyContinue
+        if (-not $task -or $task.State -eq 'Disabled') { 'Xbox game save task: should be enabled' }
+    }
 }
 
 function Invoke-WBBaseline {
@@ -120,7 +259,7 @@ function Invoke-WBBaseline {
     & $OnProgress "Restore point: $(New-WBRestorePoint)"
 
     & $OnProgress 'Saving the current state'
-    $backup = Backup-WBState -BaselinePath $path -Setting $settings
+    $backup = Backup-WBState -BaselinePath $path -Setting $settings -Version $Version
     & $OnProgress "Backup: $backup"
 
     & $OnProgress 'Copying administrative templates'
@@ -197,26 +336,19 @@ function Restore-WBState {
     & $OnProgress 'Restoring registry values'
     foreach ($r in $state.Registry) {
         & $step "$($r.Key)\$($r.Name)" {
-            $location = Resolve-WBRegistryKey $r.Scope $r.Key
-            if ($r.Exists) {
-                $kind = [Microsoft.Win32.RegistryValueKind]$r.Type
-                $value = switch ($r.Type) {
-                    'DWord' { [int]$r.Value }
-                    'QWord' { [long]$r.Value }
-                    'MultiString' { , [string[]]@($r.Value) }
-                    'Binary' { , [byte[]]@($r.Value) }
-                    default { [string]$r.Value }
-                }
-                $handle = $location.Hive.CreateSubKey($location.Path)
-                try { $handle.SetValue($r.Name, $value, $kind) } finally { $handle.Close() }
-            } elseif ((Get-WBRegistryValue $r.Scope $r.Key $r.Name).Exists) {
-                $handle = $location.Hive.OpenSubKey($location.Path, $true)
-                # Windows may have removed it in the meantime, which is the state we want.
-                try { $handle.DeleteValue($r.Name, $false) } finally { $handle.Close() }
-            }
+            if ($r.Exists) { Set-WBSavedValue $r.Scope $r.Key $r } else { Remove-WBValue $r.Scope $r.Key $r.Name }
         }
     }
-
+    # Keys the baseline emptied: put back exactly the saved set of values.
+    foreach ($k in $state.Keys) {
+        & $step $k.Key {
+            $names = @($k.Values | ForEach-Object Name)
+            foreach ($v in @(Get-WBKeyValue $k.Scope $k.Key)) {
+                if ($names -notcontains $v.Name) { Remove-WBValue $k.Scope $k.Key $v.Name }
+            }
+            foreach ($v in $k.Values) { Set-WBSavedValue $k.Scope $k.Key $v }
+        }
+    }
     & $OnProgress 'Restoring templates and scheduled task'
     foreach ($t in $state.Templates) {
         & $step $t.Path {
@@ -234,6 +366,19 @@ function Restore-WBState {
     & $OnProgress 'Restoring audit policy'
     & $step 'auditpol' { Invoke-WBNative auditpol.exe @('/restore', "/file:$(Join-Path $BackupPath 'audit.csv')") }
 
-    if ($failed.Count) { throw "Restore finished with $($failed.Count) error(s):`n$($failed -join "`n")" }
-    & $OnProgress 'Restored. Reboot the computer.'
+    & $OnProgress 'Comparing with the backup'
+    & $step 'comparison' {
+        foreach ($difference in Compare-WBBackup -BackupPath $BackupPath) { $failed.Add($difference) }
+    }
+
+    if ($failed.Count) {
+        foreach ($line in $failed) { & $OnProgress $line }
+        $shown = ($failed | Select-Object -First 15) -join "`n"
+        throw "Restore finished, but $($failed.Count) item(s) failed or differ from the backup. Reboot the computer.`n$shown"
+    }
+    # This backup and any newer one are rolled back: they are no longer candidates for "original".
+    $name = Split-Path $BackupPath -Leaf
+    Get-WBBackup | Where-Object { $_.Name -ge $name } |
+        ForEach-Object { Set-Content (Join-Path $_.FullName 'restored.txt') (Get-Date).ToString('s') }
+    & $OnProgress 'Restored and matches the backup. Reboot the computer.'
 }
