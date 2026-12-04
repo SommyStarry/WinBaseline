@@ -21,7 +21,7 @@ The scripts are not code-signed; `Run GUI.bat` starts them with `-ExecutionPolic
 ## Features
 
 - Baselines 24H2, 25H2 and 26H2 (v2), downloaded from `download.microsoft.com` and verified against pinned SHA-256 hashes. `LGPO.exe` must also carry a valid Microsoft signature.
-- **Check** (read-only): registry policies, services, account policy, user rights and advanced audit policy, each marked pass / fail / unknown with its source GPO. Export to HTML or CSV.
+- **Check** (read-only): registry policies, services, account policy, user rights and advanced audit policy, each marked pass / fail / unknown with its source GPO. The HTML report for administrators shows totals and a table by category first, then the settings that are not configured; CSV keeps all rows. Treat reports as confidential.
 - **Apply**: the same steps as Microsoft's `Baseline-LocalInstall.ps1` (templates, group policy extensions, Xbox task, all GPOs including Internet Explorer 11, non-domain-joined delta). Stops at the first failed step.
 - **Restore point first**: Apply creates a Windows System Restore point (storage limit 10 GB) and stops before applying anything if that fails. It is a fallback for when Restore is not enough: run `rstrui.exe`, also available from the recovery environment. A smaller existing limit is raised and a larger one lowered, which can delete older points.
 - **Restore**: returns to a state saved before Apply, not to "Windows defaults". The window lists the backups and preselects the original (the oldest one not yet rolled back).

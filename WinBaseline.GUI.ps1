@@ -13,6 +13,7 @@ if (-not $Language) { $Language = if ((Get-UICulture).TwoLetterISOLanguageName -
 $script:Results = @()
 
 function Import-Strings([string]$code) {
+    $script:ReportLanguage = $code
     $script:L = Get-Content (Join-Path $PSScriptRoot "lang\$code.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 Import-Strings $Language
@@ -227,7 +228,7 @@ $btnReport.add_Click({
     $dialog.InitialDirectory = Get-WBUserDesktop
     if ($dialog.ShowDialog($form) -eq 'OK') {
         Invoke-Guarded {
-            Export-WBReport -Result $script:Results -Path $dialog.FileName
+            Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage
             Write-Log ($L.saved -f $dialog.FileName)
         }
     }

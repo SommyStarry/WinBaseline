@@ -287,3 +287,31 @@ Describe 'Comparison with a missing backup' {
         { Compare-WBBackup -BackupPath (Join-Path $TestDrive 'none') } | Should Throw 'No backup'
     }
 }
+
+InModuleScope WinBaseline {
+    Describe 'Audit report' {
+        $result = @(
+            [pscustomobject]@{ Status = 'Pass'; Kind = 'Account'; Key = ''; Name = 'MinimumPasswordLength'; Expected = '14'; Current = '14'; Gpo = 'x' }
+            [pscustomobject]@{ Status = 'Fail'; Kind = 'Registry'; Key = 'SOFTWARE\Policies\Microsoft\WindowsFirewall\X'; Name = '<script>'; Expected = '1'; Current = $null; Gpo = 'x' }
+        )
+        $html = ConvertTo-WBReportHtml -Result $result -Version '26H2' -Language ru
+
+        It 'shows totals out of all settings' {
+            $html | Should Match ([regex]::Escape((([IO.File]::ReadAllText("$script:ModuleRoot\data\report.json") | ConvertFrom-Json).ru.total -f 1, 2)))
+        }
+        It 'encodes values taken from the machine' {
+            $html.Contains('<script>') | Should Be $false
+            $html.Contains('&lt;script&gt;') | Should Be $true
+        }
+        It 'sorts settings into categories' {
+            Get-WBCategory $result[0] | Should Be 'account'
+            Get-WBCategory $result[1] | Should Be 'firewall'
+        }
+        It 'has the same texts in every language' {
+            $all = Get-Content "$script:ModuleRoot\data\report.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            $keys = ($all.en.PSObject.Properties.Name | Sort-Object) -join ','
+            ($all.ru.PSObject.Properties.Name | Sort-Object) -join ',' | Should Be $keys
+            ($all.uk.PSObject.Properties.Name | Sort-Object) -join ',' | Should Be $keys
+        }
+    }
+}
