@@ -188,7 +188,10 @@ function Get-WBAudit {
     <#
     .SYNOPSIS
     Inventory and security findings for this computer. Read-only. Run elevated for the complete result.
+    .PARAMETER CheckUpdates
+    Also look for outdated software with winget. This contacts the internet.
     #>
+    param([switch]$CheckUpdates)
     $os = Get-CimInstance Win32_OperatingSystem
     $computer = Get-CimInstance Win32_ComputerSystem
     $ubr = Get-WBRegistryData 'SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'UBR'
@@ -203,6 +206,6 @@ function Get-WBAudit {
             domain    = $(if ($computer.PartOfDomain) { $computer.Domain } else { "workgroup $($computer.Workgroup)" })
         }
         Software  = @(Get-WBInstalledSoftware)
-        Findings  = @(Get-WBSecurityFinding) + @(Get-WBTraceFinding)
+        Findings  = @(Get-WBSecurityFinding) + @(Get-WBTraceFinding) + @(if ($CheckUpdates) { Get-WBOutdatedFinding })
     }
 }

@@ -25,7 +25,8 @@ function ConvertTo-WBReportHtml {
         [Parameter(Mandatory)][object[]]$Result,
         [string]$Version,
         [ValidateSet('en', 'ru', 'uk')][string]$Language = 'en',
-        $Audit
+        $Audit,
+        [string]$Computer = $env:COMPUTERNAME
     )
     $text = (Get-Content (Join-Path $script:ModuleRoot 'data\report.json') -Raw -Encoding UTF8 | ConvertFrom-Json).$Language
     $e = { param($value) [System.Net.WebUtility]::HtmlEncode([string]$value) }
@@ -81,8 +82,8 @@ function ConvertTo-WBReportHtml {
         '.total{font-size:20px;font-weight:600}small{color:#666}summary{cursor:pointer;font-weight:600;margin:8px 0}'
 
     @(
-        "<!DOCTYPE html><html lang='$Language'><head><meta charset='utf-8'><title>WinBaseline: $(& $e $env:COMPUTERNAME)</title><style>$style</style></head><body>"
-        "<h1>$($text.title): $(& $e $env:COMPUTERNAME)</h1>"
+        "<!DOCTYPE html><html lang='$Language'><head><meta charset='utf-8'><title>WinBaseline: $(& $e $Computer)</title><style>$style</style></head><body>"
+        "<h1>$($text.title): $(& $e $Computer)</h1>"
         "<p>$($text.baseline) $(& $e $Version)<br>$($text.build): $(& $e $build)<br>$($text.created): $(Get-Date -Format 'yyyy-MM-dd HH:mm')</p>"
         "<p><small>$($text.confidential)</small></p>"
         if ($Audit) { ConvertTo-WBAuditHtml -Audit $Audit -Language $Language }
@@ -91,6 +92,7 @@ function ConvertTo-WBReportHtml {
         & $section 'Fail' $text.failTitle $true
         if ($unknown) { & $section 'Unknown' $text.unknownTitle $false }
         & $section 'Pass' $text.passTitle $false
+        "<script type=`"application/json`" id=`"winbaseline-data`">$(ConvertTo-WBSnapshot -Result $Result -Audit $Audit -Computer $Computer -Version $Version)</script>"
         '</body></html>'
     ) -join "`n"
 }
@@ -143,13 +145,20 @@ function Export-WBReport {
         [string]$Version,
         [ValidateSet('en', 'ru', 'uk')][string]$Language = 'en',
         # Result of Get-WBAudit; adds findings and inventory to the HTML report.
-        $Audit
+        $Audit,
+        # Replace computer, user and domain names, SIDs and addresses.
+        [switch]$Anonymize
     )
+    $computer = $env:COMPUTERNAME
+    if ($Anonymize) {
+        $safe = Protect-WBReportData -Result $Result -Audit $Audit
+        $Result = $safe.Result; $Audit = $safe.Audit; $computer = '<computer>'
+    }
     # The module does not inherit the caller's ErrorActionPreference: a failed write must not look like success.
     if ([IO.Path]::GetExtension($Path) -eq '.csv') {
         $Result | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
         return
     }
-    ConvertTo-WBReportHtml -Result $Result -Version $Version -Language $Language -Audit $Audit |
+    ConvertTo-WBReportHtml -Result $Result -Version $Version -Language $Language -Audit $Audit -Computer $computer |
         Set-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop
 }

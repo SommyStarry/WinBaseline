@@ -40,9 +40,12 @@ $btnCheck = New-Control Button @{ AutoSize = $true }
 $btnApply = New-Control Button @{ AutoSize = $true }
 $btnRestore = New-Control Button @{ AutoSize = $true }
 $btnReport = New-Control Button @{ AutoSize = $true }
+$btnCompare = New-Control Button @{ AutoSize = $true }
 $btnAppLocker = New-Control Button @{ AutoSize = $true }
 $btnElevate = New-Control Button @{ AutoSize = $true }
 $chkFailed = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
+$chkUpdates = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
+$chkAnonymous = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
 $lblLanguage = New-Control Label @{ AutoSize = $true; Margin = '12,8,3,3' }
 $cmbLanguage = New-Control ComboBox @{ DropDownStyle = 'DropDownList'; Width = 60 }
 
@@ -137,6 +140,7 @@ function Update-Texts {
     $btnDownload.Text = $L.download; $btnCheck.Text = $L.check; $btnApply.Text = $L.apply
     $btnRestore.Text = $L.restore; $btnReport.Text = $L.report; $btnElevate.Text = $L.elevate
     $chkFailed.Text = $L.onlyFailed
+    $btnCompare.Text = $L.compare; $chkUpdates.Text = $L.checkUpdates; $chkAnonymous.Text = $L.anonymous
     $btnAppLocker.Text = $L.appLocker
     $miAudit.Text = $L.appLockerAudit; $miEnforce.Text = $L.appLockerEnforce
     $miEvents.Text = $L.appLockerEvents; $miRemove.Text = $L.appLockerRemove
@@ -224,15 +228,35 @@ $btnRestore.add_Click({
 $btnReport.add_Click({
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
     $dialog.Filter = 'HTML (*.html)|*.html|CSV (*.csv)|*.csv'
-    $dialog.FileName = "WinBaseline-$env:COMPUTERNAME-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    $name = if ($chkAnonymous.Checked) { 'anonymous' } else { $env:COMPUTERNAME }
+    $dialog.FileName = "WinBaseline-$name-$(Get-Date -Format 'yyyyMMdd-HHmm')"
     $dialog.InitialDirectory = Get-WBUserDesktop
     if ($dialog.ShowDialog($form) -eq 'OK') {
         Invoke-Guarded {
             $audit = $null
-            if ([IO.Path]::GetExtension($dialog.FileName) -ne '.csv') { $audit = Invoke-Background 'Get-WBAudit' | Select-Object -First 1 }
-            Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage -Audit $audit
+            if ([IO.Path]::GetExtension($dialog.FileName) -ne '.csv') { $audit = Invoke-Background 'Get-WBAudit' @{ CheckUpdates = $chkUpdates.Checked } | Select-Object -First 1 }
+            Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage -Audit $audit -Anonymize:$chkAnonymous.Checked
             Write-Log ($L.saved -f $dialog.FileName)
         }
+    }
+})
+$btnCompare.add_Click({
+    $open = New-Object System.Windows.Forms.OpenFileDialog
+    $open.Filter = 'HTML (*.html)|*.html'
+    $open.InitialDirectory = Get-WBUserDesktop
+    $open.Title = $L.compareOld
+    if ($open.ShowDialog($form) -ne 'OK') { return }
+    $old = $open.FileName
+    $open.Title = $L.compareNew; $open.FileName = ''
+    if ($open.ShowDialog($form) -ne 'OK') { return }
+    $save = New-Object System.Windows.Forms.SaveFileDialog
+    $save.Filter = 'HTML (*.html)|*.html'
+    $save.InitialDirectory = Get-WBUserDesktop
+    $save.FileName = "WinBaseline-changes-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    if ($save.ShowDialog($form) -ne 'OK') { return }
+    Invoke-Guarded {
+        $number = Export-WBComparison -OldPath $old -NewPath $open.FileName -Path $save.FileName -Language $script:ReportLanguage
+        Write-Log ($L.compared -f $number, $save.FileName)
     }
 })
 $btnElevate.add_Click({

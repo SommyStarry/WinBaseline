@@ -337,7 +337,7 @@ InModuleScope WinBaseline {
             (Invoke-WBAuditCheck 'x' { Write-Error 'denied' }).Status | Should Be 'Unknown'
         }
         It 'has a title, risk and action in every language for every check' {
-            $ids = [regex]::Matches(((Get-Content "$script:ModuleRoot\src\Audit.ps1", "$script:ModuleRoot\src\Traces.ps1" -Raw) -join "`n"), "Invoke-WBAuditCheck '(\w+)'") | ForEach-Object { $_.Groups[1].Value }
+            $ids = [regex]::Matches(((Get-Content "$script:ModuleRoot\src\Audit.ps1", "$script:ModuleRoot\src\Traces.ps1", "$script:ModuleRoot\src\Software.ps1" -Raw) -join "`n"), "Invoke-WBAuditCheck '(\w+)'") | ForEach-Object { $_.Groups[1].Value }
             $texts = Get-Content "$script:ModuleRoot\data\audit.json" -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($language in 'en', 'ru', 'uk') {
                 foreach ($id in $ids) { @($texts.$language.checks.$id).Count | Should Be 3 }
@@ -382,6 +382,73 @@ InModuleScope WinBaseline {
         }
         It 'ignores ordinary Windows tasks' {
             Get-WBTaskStatus -ThirdParty $false -OddArguments $true -Writable $false | Should Be 'OK'
+        }
+    }
+}
+
+InModuleScope WinBaseline {
+    Describe 'winget table' {
+        $lines = @(
+            'Name                 Id            Version   Available',
+            '------------------------------------------------------',
+            '7-Zip 26.03 (x64)    7zip.7zip     26.03     26.06',
+            'App Installer        Microsoft.App 1.29.3    1.29.4',
+            '2 upgrades available.')
+        It 'reads rows and skips the summary sentence' {
+            $r = @(ConvertFrom-WBWingetTable $lines)
+            $r.Count | Should Be 2
+            $r[0].Name | Should Be '7-Zip 26.03 (x64)'
+            $r[1].Available | Should Be '1.29.4'
+        }
+    }
+    Describe 'Anonymized data' {
+        $names = @{ 'PC-01' = '<computer>'; 'olena' = '<user>' }
+        It 'removes names, profile paths, SIDs and addresses' {
+            $text = Hide-WBText 'PC-01\olena C:\Users\Someone\a.exe S-1-5-21-1-2-3-1001 10.1.2.3' $names
+            $text | Should Be '<computer>\<user> C:\Users\<user>\a.exe <sid> <address>'
+        }
+        It 'keeps only the size of lists of names and leaves the original alone' {
+            $audit = [pscustomobject]@{ Elevated = $true; Inventory = [ordered]@{ domain = 'corp' }; Software = @()
+                Findings = @([pscustomobject]@{ Id = 'admins'; Status = 'Info'; Detail = @('PC-01\a', 'PC-01\b') }) }
+            $safe = Protect-WBReportData -Result @() -Audit $audit -Name $names
+            $safe.Audit.Findings[0].Detail[0] | Should Be 'Entries: 2'
+            $audit.Findings[0].Detail.Count | Should Be 2
+        }
+    }
+    Describe 'Report comparison' {
+        $make = {
+            param($status, $admins, $version, $path)
+            $audit = [pscustomobject]@{ Elevated = $true; Inventory = [ordered]@{}; Software = @([pscustomobject]@{ Name = 'App<x>'; Version = $version; Publisher = '' })
+                Findings = @([pscustomobject]@{ Id = 'admins'; Status = 'Info'; Detail = $admins }) }
+            $row = [pscustomobject]@{ Status = $status; Kind = 'Account'; Scope = 'Computer'; Key = ''; Name = 'MinimumPasswordLength'; Expected = '14'; Current = '0'; Gpo = 'x' }
+            Export-WBReport -Result $row -Path $path -Version '26H2' -Audit $audit
+        }
+        & $make 'Fail' @('a') '1.0' "$TestDrive\old.html"
+        & $make 'Pass' @('a', 'b') '2.0' "$TestDrive\new.html"
+
+        It 'finds changed settings, new list entries and new versions' {
+            Export-WBComparison -OldPath "$TestDrive\old.html" -NewPath "$TestDrive\new.html" -Path "$TestDrive\diff.html" | Should Be 3
+            (Get-Content "$TestDrive\diff.html" -Raw).Contains('App&lt;x&gt;') | Should Be $true
+        }
+        It 'finds nothing when comparing a report with itself' {
+            Export-WBComparison -OldPath "$TestDrive\old.html" -NewPath "$TestDrive\old.html" -Path "$TestDrive\same.html" | Should Be 0
+        }
+        It 'refuses a file without data' {
+            'x' | Set-Content "$TestDrive\x.html"
+            { Read-WBSnapshot "$TestDrive\x.html" } | Should Throw
+        }
+    }
+}
+
+InModuleScope WinBaseline {
+    Describe 'winget answer' {
+        It 'passes only on a clear answer' {
+            (Get-WBWingetFinding -Output @('No installed package found matching input criteria.') -ExitCode 0).Status | Should Be 'OK'
+        }
+        It 'throws on silence, a failure or a table it cannot read' {
+            { Get-WBWingetFinding -Output @() -ExitCode 0 } | Should Throw
+            { Get-WBWingetFinding -Output @('error') -ExitCode 1 } | Should Throw
+            { Get-WBWingetFinding -Output @('A B', '------------', 'zzz') -ExitCode 0 } | Should Throw
         }
     }
 }

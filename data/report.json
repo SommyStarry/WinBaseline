@@ -1,5 +1,6 @@
 ﻿{
   "en": {
+    "diffTitle": "What changed between two reports", "before": "Before", "after": "After", "diff_findings": "Computer security", "diff_settings": "Baseline settings", "diff_software": "Software", "noChanges": "No changes found.", "otherComputer": "The reports are from different computers.", "otherBaseline": "The reports use different baseline versions.", "noAudit": "One report has no security audit, so changes there may be incomplete.",
     "title": "Security audit", "baseline": "Microsoft Security Baseline", "build": "Windows build", "created": "Report created",
     "confidential": "Confidential: this report describes the weak points of this computer.",
     "total": "Baseline settings configured: {0} of {1}", "notConfigured": "Not configured: {0} of {1}", "unknown": "Not checked: {0} of {1} (run as administrator)",
@@ -11,6 +12,7 @@
     "browser": "Internet Explorer settings", "remote": "Remote access", "network": "Network and authentication", "other": "Other system settings"
   },
   "ru": {
+    "diffTitle": "Что изменилось между двумя отчётами", "before": "Было", "after": "Стало", "diff_findings": "Безопасность компьютера", "diff_settings": "Настройки эталона", "diff_software": "Программы", "noChanges": "Изменений не найдено.", "otherComputer": "Отчёты сделаны на разных компьютерах.", "otherBaseline": "В отчётах разные версии набора.", "noAudit": "В одном из отчётов нет аудита безопасности, поэтому сравнение может быть неполным.",
     "title": "Аудит безопасности", "baseline": "Microsoft Security Baseline", "build": "Сборка Windows", "created": "Отчёт создан",
     "confidential": "Конфиденциально: в отчёте описаны слабые места этого компьютера.",
     "total": "Политики безопасности настроены: {0} из {1}", "notConfigured": "Не настроены: {0} из {1}", "unknown": "Не проверены: {0} из {1} (запустите от администратора)",
@@ -22,6 +24,7 @@
     "browser": "Настройки Internet Explorer", "remote": "Удалённый доступ", "network": "Сеть и аутентификация", "other": "Прочие системные настройки"
   },
   "uk": {
+    "diffTitle": "Що змінилося між двома звітами", "before": "Було", "after": "Стало", "diff_findings": "Безпека комп'ютера", "diff_settings": "Налаштування еталона", "diff_software": "Програми", "noChanges": "Змін не знайдено.", "otherComputer": "Звіти зроблені на різних комп'ютерах.", "otherBaseline": "У звітах різні версії набору.", "noAudit": "В одному зі звітів немає аудиту безпеки, тому порівняння може бути неповним.",
     "title": "Аудит безпеки", "baseline": "Microsoft Security Baseline", "build": "Збірка Windows", "created": "Звіт створено",
     "confidential": "Конфіденційно: у звіті описані слабкі місця цього комп'ютера.",
     "total": "Політики безпеки налаштовані: {0} з {1}", "notConfigured": "Не налаштовані: {0} з {1}", "unknown": "Не перевірені: {0} з {1} (запустіть від адміністратора)",
