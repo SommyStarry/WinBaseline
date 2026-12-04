@@ -485,3 +485,32 @@ InModuleScope WinBaseline {
         }
     }
 }
+
+InModuleScope WinBaseline {
+    Describe 'Scripts, updaters and ports' {
+        It 'finds the script a script host runs' {
+            Get-WBScriptArgument 'powershell.exe' '-NoProfile -File "C:\a b\x.ps1" -Quiet' | Should Be 'C:\a b\x.ps1'
+            Get-WBScriptArgument '%SystemRoot%\system32\cscript.exe' '//B run.vbs' 'C:\w' | Should Be 'C:\w\run.vbs'
+            Get-WBScriptArgument 'cmd.exe' '/c echo hi' | Should BeNullOrEmpty
+            Get-WBScriptArgument 'C:\App\tool.exe' 'x.ps1' | Should BeNullOrEmpty
+        }
+        It 'treats a changeable script as a problem and a trusted updater as information' {
+            Get-WBTaskStatus -ThirdParty $false -WritableScript $true | Should Be 'Problem'
+            Get-WBTaskStatus -ThirdParty $true -Trusted $true -Writable $true -Signature 'Valid' | Should Be 'Info'
+            Get-WBTaskStatus -ThirdParty $true -Trusted $true -OddArguments $true | Should Be 'Problem'
+        }
+        It 'does not trust a program outside the updater folders' {
+            Test-WBMicrosoftUpdater "$env:SystemRoot\System32\notepad.exe" | Should Be $false
+        }
+        It 'knows that ordinary users cannot change a Windows file' {
+            Test-WBWritableByUser "$env:SystemRoot\System32\notepad.exe" | Should Be $false
+        }
+        It 'groups ports by program and ignores loopback and dynamic numbers' {
+            $c = @(
+                [pscustomobject]@{ Program = 'a'; Port = 445; Address = '0.0.0.0' }
+                [pscustomobject]@{ Program = 'a'; Port = 50111; Address = '::' }
+                [pscustomobject]@{ Program = 'b'; Port = 80; Address = '127.0.0.1' })
+            Group-WBListeningPort $c | Should Be 'a: TCP 445, dynamic'
+        }
+    }
+}

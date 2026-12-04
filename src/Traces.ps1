@@ -54,10 +54,46 @@ function Get-WBSignatureStatus {
 
 # Being in a user folder is common for legitimate updaters; it is alarming only without a valid signature.
 function Get-WBTaskStatus {
-    param([bool]$ThirdParty, [bool]$OddArguments, [bool]$Writable, [string]$Signature)
-    if (($ThirdParty -and $OddArguments) -or ($Writable -and $Signature -notin 'Valid', 'NotReadable')) { 'Problem' }
+    param([bool]$ThirdParty, [bool]$OddArguments, [bool]$Writable, [string]$Signature, [bool]$Trusted, [bool]$WritableScript)
+    if (($ThirdParty -and $OddArguments) -or $WritableScript -or ($Writable -and $Signature -notin 'Valid', 'NotReadable')) { 'Problem' }
+    # A Microsoft updater in its usual folder is listed for information, not hidden.
+    elseif ($Trusted -and -not $OddArguments) { 'Info' }
     elseif ($ThirdParty -or $Writable) { 'Warning' }
     else { 'OK' }
+}
+
+# Signed by Microsoft and located where Edge and OneDrive install themselves.
+function Test-WBMicrosoftUpdater {
+    param([string]$Path)
+    if ($Path -notmatch '\\(Program Files( \(x86\))?\\Microsoft|AppData\\Local\\Microsoft\\OneDrive|Program Files\\Microsoft OneDrive)\\') { return $false }
+    try { $signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop } catch { return $false }
+    "$($signature.Status)" -eq 'Valid' -and $signature.SignerCertificate.Subject -match 'O=Microsoft Corporation'
+}
+
+# The script a script host is asked to run, if the command names one. Inline commands have no file.
+function Get-WBScriptArgument {
+    param([string]$Program, [string]$Arguments, [string]$WorkingDirectory)
+    if ("$Program".Trim('" ') -notmatch '(^|\\)(powershell|pwsh|cmd|wscript|cscript|mshta)(\.exe)?$') { return }
+    $match = [regex]::Match("$Arguments", '(?i)"([^"]+\.(ps1|vbs|vbe|js|jse|wsf|hta|bat|cmd))"|([^\s"]+\.(ps1|vbs|vbe|js|jse|wsf|hta|bat|cmd))(?=\s|"|$)')
+    if (-not $match.Success) { return }
+    $script = if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[3].Value }
+    $script = [Environment]::ExpandEnvironmentVariables($script)
+    if (-not [IO.Path]::IsPathRooted($script) -and $WorkingDirectory) {
+        $script = Join-Path ([Environment]::ExpandEnvironmentVariables($WorkingDirectory.Trim('"'))) $script
+    }
+    $script
+}
+
+# Whether ordinary users may change the file: by its location or by its permissions.
+function Test-WBWritableByUser {
+    param([string]$Path)
+    if (Test-WBUserWritablePath $Path) { return $true }
+    try {
+        $rules = (Get-Acl -LiteralPath $Path -ErrorAction Stop).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    } catch { return $false }
+    $ordinary = 'S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', (Get-WBUserSid)
+    $write = [int][Security.AccessControl.FileSystemRights]'WriteData, AppendData, ChangePermissions, TakeOwnership'
+    [bool]@($rules | Where-Object { "$($_.AccessControlType)" -eq 'Allow' -and $ordinary -contains $_.IdentityReference.Value -and ([int]$_.FileSystemRights -band $write) }).Count
 }
 
 function Get-WBStartupBinary {
@@ -72,13 +108,27 @@ function Get-WBStartupBinary {
     }
     foreach ($s in Get-CimInstance Win32_Service) { & $add "service $($s.Name)" $s.PathName }
     foreach ($t in Get-ScheduledTask) {
-        foreach ($action in $t.Actions) { if ($action.Execute) { & $add "task $($t.TaskPath)$($t.TaskName)" "`"$($action.Execute.Trim('"'))`"" } }
+        foreach ($action in $t.Actions) {
+            if (-not $action.Execute) { continue }
+            & $add "task $($t.TaskPath)$($t.TaskName)" "`"$($action.Execute.Trim('"'))`""
+            $script = Get-WBScriptArgument $action.Execute $action.Arguments $action.WorkingDirectory
+            if ($script) { & $add "script of task $($t.TaskPath)$($t.TaskName)" "`"$script`"" }
+        }
     }
     $user = "Registry::HKEY_USERS\$(Get-WBUserSid)"
     foreach ($key in "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
         "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "$user\Software\Microsoft\Windows\CurrentVersion\Run", "$user\Software\Microsoft\Windows\CurrentVersion\RunOnce") {
         $handle = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue
-        if ($handle) { foreach ($name in $handle.GetValueNames()) { & $add "autorun $name" ([string]$handle.GetValue($name)) } }
+        if ($handle) {
+            foreach ($name in $handle.GetValueNames()) {
+                $command = [string]$handle.GetValue($name)
+                & $add "autorun $name" $command
+                if ($command -match '^\s*("[^"]+"|\S+)\s+(.*)$') {
+                    $script = Get-WBScriptArgument $Matches[1] $Matches[2]
+                    if ($script) { & $add "script of autorun $name" "`"$script`"" }
+                }
+            }
+        }
     }
     foreach ($p in Get-Process) { if ($p.Path) { & $add "process $($p.ProcessName)" "`"$($p.Path)`"" } }
     $items.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Path = $_.Key; Source = $_.Value; Found = $true } }
@@ -129,9 +179,14 @@ function Get-WBTraceFinding {
                 $odd = @($indicator.taskArguments | Where-Object { "$($action.Arguments) " -match $_ }).Count -gt 0
                 $writable = [bool]($path -and (Test-WBUserWritablePath $path) -and $path -notmatch '\\Microsoft\\Windows Defender\\')
                 $thirdParty = $t.TaskPath -notlike '\Microsoft\*'
-                $result = Get-WBTaskStatus -ThirdParty $thirdParty -OddArguments $odd -Writable $writable -Signature $(if ($writable) { Get-WBSignatureStatus $path })
+                $script = Get-WBScriptArgument $action.Execute $action.Arguments $action.WorkingDirectory
+                $writableScript = [bool]($script -and (Test-Path -LiteralPath $script) -and (Test-WBWritableByUser $script))
+                $result = Get-WBTaskStatus -ThirdParty $thirdParty -OddArguments $odd -Writable $writable -Signature $(if ($writable) { Get-WBSignatureStatus $path }) `
+                    -Trusted ([bool]($path -and (Test-WBMicrosoftUpdater $path))) -WritableScript $writableScript
                 if ($result -eq 'OK') { continue }
-                if ($result -eq 'Problem' -or $status -eq 'OK') { $status = $result }
+                $rank = @{ OK = 0; Info = 1; Warning = 2; Problem = 3 }
+                if ($rank[$result] -gt $rank[$status]) { $status = $result }
+                if ($writableScript) { $line += " (the script can be changed without administrator rights)" }
                 "[$result] $($t.TaskPath)$($t.TaskName) [$($t.Principal.UserId)$($t.Principal.GroupId)]: $line"
             }
         }
@@ -152,7 +207,7 @@ function Get-WBTraceFinding {
             if ($signature -eq 'Valid') { continue }
             # Store apps are signed as a package, not file by file; only the system can write to this folder.
             if ($signature -eq 'NotSigned' -and $b.Path.StartsWith("$env:ProgramFiles\WindowsApps\", [StringComparison]::OrdinalIgnoreCase)) { continue }
-            if ($signature -eq 'HashMismatch' -or ($signature -ne 'NotReadable' -and (Test-WBUserWritablePath $b.Path))) { $status = 'Problem' }
+            if ($signature -eq 'HashMismatch' -or ($signature -ne 'NotReadable' -and (Test-WBUserWritablePath $b.Path)) -or ($b.Source -like 'script of *' -and (Test-WBWritableByUser $b.Path))) { $status = 'Problem' }
             elseif ($status -eq 'OK') { $status = 'Warning' }
             "$($b.Path) [$signature; $($b.Source)]"
         }

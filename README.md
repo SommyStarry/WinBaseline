@@ -1,4 +1,4 @@
-﻿# WinBaseline
+# WinBaseline
 
 Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Windows 11 on a single computer. PowerShell 5.1 module with a WinForms window (Ukrainian / Russian).
 
@@ -10,19 +10,25 @@ Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copi
 
 *Check result on a Windows 11 virtual machine without the baseline applied.*
 
-## Install
+## Run it (portable)
 
-1. Download `WinBaseline-<version>.zip` from [Releases](https://github.com/SommyStarry/WinBaseline/releases).
-2. Before unpacking: right-click the archive, **Properties**, tick **Unblock**. Otherwise Windows may warn about files from the internet.
-3. Unpack to a folder only administrators can write to, for example under `C:\Program Files`, and run `Run GUI.bat`.
+Nothing is installed. Use a fresh copy for each audit.
 
-The scripts are not code-signed; `Run GUI.bat` starts them with `-ExecutionPolicy Bypass`.
+1. Right before the audit, download `WinBaseline-<version>.zip` and `WinBaseline-<version>.zip.sha256` from [Releases](https://github.com/SommyStarry/WinBaseline/releases).
+2. Check the archive: `Get-FileHash .\WinBaseline-<version>.zip` must show the same value as the `.sha256` file.
+3. Right-click the archive, **Properties**, tick **Unblock**. Otherwise Windows may warn about files from the internet.
+4. Unpack into a **new empty folder** and run `Run GUI.bat`. For a security audit, a write-protected USB drive is better.
+5. When you are done, delete the folder.
+
+**Why a fresh copy:** the window runs with administrator rights, and anything able to change the scripts before that gets those rights too. The checksum detects a changed download, not files changed after unpacking. The scripts are not code-signed; `Run GUI.bat` starts them with `-ExecutionPolicy Bypass`.
+
+**What stays on the computer:** `%ProgramData%\WinBaseline` (downloaded Microsoft packages, logs and backups) and the reports you saved. Keep the backups while a baseline is applied: without them it cannot be restored.
 
 ## Features
 
 - Baselines 24H2, 25H2 and 26H2 (v2), downloaded from `download.microsoft.com` and verified against pinned SHA-256 hashes. `LGPO.exe` must also carry a valid Microsoft signature.
 - **Check** (read-only): registry policies, services, account policy, user rights and advanced audit policy, each marked pass / fail / unknown with its source GPO. The HTML report for administrators shows totals and a table by category first, then the settings that are not configured; CSV keeps all rows. Treat reports as confidential.
-- **Security audit** (read-only, part of the HTML report; `Get-WBAudit`): inventory and installed software, Secure Boot and its 2023 certificate, TPM, BitLocker, firewall, Defender and its exclusions, local accounts and administrators, LAPS, automatic sign-in, number of saved credentials (never their content), AppLocker, update age, UAC, Remote Desktop, SMB1 and shares; signs of unofficial activation (KMS), third-party and suspicious scheduled tasks, unsigned programs that start or run, and traces of Sysinternals tools. These are indicators to review, not verdicts: HWID and KMS38 activation tricks are not detected, only loaded user profiles are searched, and the lists live in `data\indicators.json`. Run elevated; what cannot be read is reported as not checked. The saved-credentials check needs a run under the signed-in account.
+- **Security audit** (read-only, part of the HTML report; `Get-WBAudit`): inventory and installed software, Secure Boot and its 2023 certificate, TPM, BitLocker, firewall, Defender and its exclusions, local accounts and administrators, LAPS, automatic sign-in, number of saved credentials (never their content), AppLocker, update age, UAC, Remote Desktop, SMB1 and shares; signs of unofficial activation (KMS), third-party and suspicious scheduled tasks, unsigned programs that start or run, traces of Sysinternals tools, listening TCP ports and the scripts that tasks and autoruns launch. Microsoft-signed Edge and OneDrive updaters in their usual folders are listed for information rather than as warnings (a library planted next to them would not be noticed). These are indicators to review, not verdicts: HWID and KMS38 activation tricks are not detected, only loaded user profiles are searched, and the lists live in `data\indicators.json`. Run elevated; what cannot be read is reported as not checked. The saved-credentials check needs a run under the signed-in account.
 - **Outdated software** (optional, contacts the internet): `winget upgrade` against the community repository only; software winget does not know is not covered.
 - **Compare reports**: lists changed settings, findings and software versions between two HTML reports (`Export-WBComparison`).
 - **Report without names** (optional): removes computer, user and domain names, SIDs and IP addresses. It reduces what the report reveals but cannot guarantee that nothing is left; read it before sending.

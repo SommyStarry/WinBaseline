@@ -49,8 +49,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the archive
-        run: git archive --format=zip --prefix=WinBaseline/ -o "WinBaseline-${GITHUB_REF_NAME}.zip" HEAD
+        run: |
+          git archive --format=zip --prefix=WinBaseline/ -o "WinBaseline-${GITHUB_REF_NAME}.zip" HEAD
+          sha256sum "WinBaseline-${GITHUB_REF_NAME}.zip" > "WinBaseline-${GITHUB_REF_NAME}.zip.sha256"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "WinBaseline-${GITHUB_REF_NAME}.zip" --title "WinBaseline ${GITHUB_REF_NAME}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "WinBaseline-${GITHUB_REF_NAME}.zip" "WinBaseline-${GITHUB_REF_NAME}.zip.sha256" --title "WinBaseline ${GITHUB_REF_NAME}" --generate-notes

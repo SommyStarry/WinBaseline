@@ -33,7 +33,7 @@ function Compare-WBSnapshot {
     }
 
     # Lists whose content matters even when the verdict stays the same. Others contain ages that change daily.
-    $listed = 'admins', 'accounts', 'shares', 'exclusions', 'tasks', 'unsigned', 'sysinternals', 'kms', 'outdated'
+    $listed = 'admins', 'accounts', 'shares', 'exclusions', 'tasks', 'unsigned', 'sysinternals', 'kms', 'outdated', 'ports'
     $a = & $index $Old.findings 'id'; $b = & $index $New.findings 'id'
     foreach ($id in @($a.Keys) + @($b.Keys) | Sort-Object -Unique) {
         $before = $a[$id]; $after = $b[$id]

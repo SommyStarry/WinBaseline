@@ -42,6 +42,17 @@ function Get-WBPatchStatus {
     if ($Days -gt 90) { 'Problem' } elseif ($Days -gt 45) { 'Warning' } else { 'OK' }
 }
 
+# One line per program. Dynamic ports change at every start, so only their presence is noted.
+function Group-WBListeningPort {
+    param([object[]]$Connection)
+    foreach ($group in $Connection | Where-Object { $_.Address -notmatch '^(127\.|::1$)' } | Group-Object Program | Sort-Object Name) {
+        $ports = @($group.Group | ForEach-Object { [int]$_.Port } | Sort-Object -Unique)
+        $list = @($ports | Where-Object { $_ -lt 49152 })
+        if (@($ports | Where-Object { $_ -ge 49152 }).Count) { $list += 'dynamic' }
+        "$($group.Name): TCP $($list -join ', ')"
+    }
+}
+
 function Get-WBSecurityFinding {
     $admin = Test-WBAdmin
     $needAdmin = { param($id) if (-not $admin) { throw 'Administrator rights are required.' } }
@@ -174,6 +185,24 @@ function Get-WBSecurityFinding {
         & $needAdmin
         $on = (Get-SmbServerConfiguration).EnableSMB1Protocol
         New-WBFinding 'smb1' $(if ($on) { 'Problem' } else { 'OK' }) "SMB1 server: $on"
+    }
+    Invoke-WBAuditCheck 'ports' {
+        $processes = @{}
+        foreach ($p in Get-Process) { $processes[[int]$p.Id] = $p }
+        $suspicious = @{}
+        $connections = foreach ($c in Get-NetTCPConnection -State Listen) {
+            $process = $processes[[int]$c.OwningProcess]
+            $name = if ($process) { $process.ProcessName } else { "process $($c.OwningProcess)" }
+            if ($process -and $process.Path -and $c.LocalAddress -notmatch '^(127\.|::1$)') {
+                $signature = Get-WBSignatureStatus $process.Path
+                if ($signature -notin 'Valid', 'NotReadable' -and $process.Path -notlike "$env:ProgramFiles\WindowsApps\*") {
+                    $suspicious["Not signed: $($process.Path)"] = $true
+                }
+            }
+            [pscustomobject]@{ Program = $name; Port = $c.LocalPort; Address = $c.LocalAddress }
+        }
+        $notes = @($suspicious.Keys | Sort-Object) + @(Group-WBListeningPort $connections)
+        New-WBFinding 'ports' $(if ($suspicious.Count) { 'Warning' } else { 'Info' }) $notes
     }
     Invoke-WBAuditCheck 'shares' {
         $shares = @(Get-SmbShare | Where-Object { -not $_.Special })
