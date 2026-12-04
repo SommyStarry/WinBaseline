@@ -1,0 +1,80 @@
+﻿{
+  "en": {
+    "labels": { "heading": "Computer security", "Problem": "Problems", "Warning": "Needs attention", "Unknown": "Not checked", "OK": "Passed", "Info": "For information", "found": "Found", "risk": "Why it matters", "action": "What to do", "inventory": "Inventory", "software": "Installed software", "name": "Name", "version": "Version", "publisher": "Publisher", "baselineHeading": "Comparison with the Microsoft baseline", "limited": "The audit ran without administrator rights, so part of it was not checked.",
+      "os": "Operating system", "osBuild": "Build", "installed": "Windows installed", "lastBoot": "Last start", "hardware": "Hardware", "domain": "Domain" },
+    "checks": {
+      "secureboot": ["Secure Boot", "Without it, malicious code can load before Windows.", "Enable Secure Boot in the UEFI settings."],
+      "secureboot2023": ["Secure Boot 2023 certificate", "The 2011 certificates expire in 2026; without the 2023 ones, boot components stop receiving trusted updates.", "Install Windows updates and firmware updates from the vendor."],
+      "tpm": ["TPM", "BitLocker and credential protection rely on the TPM.", "Enable the TPM in the UEFI settings."],
+      "bitlocker": ["BitLocker on the system drive", "A lost or stolen computer exposes all data.", "Turn on BitLocker and store the recovery key centrally."],
+      "firewall": ["Windows Firewall", "A disabled profile leaves network services exposed.", "Turn on all three profiles."],
+      "defender": ["Microsoft Defender", "Disabled or outdated protection misses known threats.", "Turn on real-time and tamper protection and update signatures. If another antivirus is in use, check it separately."],
+      "exclusions": ["Defender exclusions", "Malware placed in an excluded location is not scanned.", "Remove exclusions nobody can justify."],
+      "admins": ["Local administrators", "Every member has full control of the computer.", "Keep only accounts that need it."],
+      "builtin": ["Built-in Administrator and Guest", "Well-known accounts are a common target.", "Disable both."],
+      "accounts": ["Local accounts", "Weak or forgotten accounts are an easy way in.", "Require passwords and disable unused accounts."],
+      "laps": ["LAPS policy", "The same local administrator password on many computers lets an attacker move between them.", "Configure Windows LAPS."],
+      "autologon": ["Automatic sign-in", "Anyone with physical access gets the account, and the password may be recoverable.", "Turn off automatic sign-in and remove the stored password."],
+      "credentials": ["Saved credentials", "Malware running as the user can use them.", "Review Credential Manager and remove what is not needed."],
+      "applocker": ["AppLocker", "Without enforced rules any program can run.", "Plan AppLocker rules, starting in audit mode."],
+      "updates": ["Windows updates", "Missing patches leave known vulnerabilities open.", "Install current updates."],
+      "reboot": ["Pending restart", "Installed updates are not active yet.", "Restart the computer."],
+      "uac": ["User Account Control", "Without UAC programs get administrator rights silently.", "Turn UAC on."],
+      "rdp": ["Remote Desktop", "A frequent entry point for password attacks.", "Turn it off if unused; otherwise require NLA and limit who can reach it."],
+      "smb1": ["SMB1 protocol", "An obsolete protocol with well-known attacks.", "Disable SMB1."],
+      "shares": ["Shared folders", "Shares can expose data to the network.", "Review each share and its permissions."]
+    }
+  },
+  "ru": {
+    "labels": { "heading": "Безопасность компьютера", "Problem": "Проблемы", "Warning": "Обратить внимание", "Unknown": "Не проверено", "OK": "В порядке", "Info": "Для сведения", "found": "Обнаружено", "risk": "Чем опасно", "action": "Что сделать", "inventory": "Инвентаризация", "software": "Установленное ПО", "name": "Название", "version": "Версия", "publisher": "Издатель", "baselineHeading": "Сравнение с эталоном Microsoft", "limited": "Аудит выполнен без прав администратора, поэтому часть не проверена.",
+      "os": "Операционная система", "osBuild": "Сборка", "installed": "Windows установлена", "lastBoot": "Последний запуск", "hardware": "Оборудование", "domain": "Домен" },
+    "checks": {
+      "secureboot": ["Secure Boot", "Без него вредоносный код может загрузиться раньше Windows.", "Включить Secure Boot в настройках UEFI."],
+      "secureboot2023": ["Сертификат Secure Boot 2023", "Сертификаты 2011 года истекают в 2026; без новых загрузочные компоненты перестанут получать доверенные обновления.", "Установить обновления Windows и прошивки от производителя."],
+      "tpm": ["TPM", "На TPM опираются BitLocker и защита учётных данных.", "Включить TPM в настройках UEFI."],
+      "bitlocker": ["BitLocker на системном диске", "При потере или краже компьютера доступны все данные.", "Включить BitLocker и хранить ключ восстановления централизованно."],
+      "firewall": ["Брандмауэр Windows", "Выключенный профиль открывает сетевые службы.", "Включить все три профиля."],
+      "defender": ["Microsoft Defender", "Выключенная или устаревшая защита пропускает известные угрозы.", "Включить защиту в реальном времени и Tamper Protection, обновить сигнатуры. Если стоит другой антивирус, проверить его отдельно."],
+      "exclusions": ["Исключения Defender", "Вредоносный файл в исключённом месте не проверяется.", "Убрать исключения, которые никто не может обосновать."],
+      "admins": ["Локальные администраторы", "Каждый из них полностью управляет компьютером.", "Оставить только тех, кому это нужно."],
+      "builtin": ["Встроенные Администратор и Гость", "Известные всем учётные записи часто атакуют.", "Отключить обе."],
+      "accounts": ["Локальные учётные записи", "Слабые и забытые учётки дают лёгкий вход.", "Требовать пароли и отключить неиспользуемые."],
+      "laps": ["Политика LAPS", "Одинаковый пароль локального администратора позволяет перемещаться между компьютерами.", "Настроить Windows LAPS."],
+      "autologon": ["Автоматический вход", "Любой с физическим доступом получает учётную запись, а пароль можно извлечь.", "Отключить автовход и удалить сохранённый пароль."],
+      "credentials": ["Сохранённые учётные данные", "Ими может воспользоваться вредоносная программа пользователя.", "Просмотреть диспетчер учётных данных и убрать лишнее."],
+      "applocker": ["AppLocker", "Без принудительных правил запускается любая программа.", "Спланировать правила AppLocker, начав с режима аудита."],
+      "updates": ["Обновления Windows", "Без патчей остаются открытыми известные уязвимости.", "Установить актуальные обновления."],
+      "reboot": ["Ожидается перезагрузка", "Установленные обновления ещё не действуют.", "Перезагрузить компьютер."],
+      "uac": ["Контроль учётных записей (UAC)", "Без него программы молча получают права администратора.", "Включить UAC."],
+      "rdp": ["Удалённый рабочий стол", "Частая точка входа при подборе паролей.", "Отключить, если не нужен; иначе требовать NLA и ограничить доступ."],
+      "smb1": ["Протокол SMB1", "Устаревший протокол с известными атаками.", "Отключить SMB1."],
+      "shares": ["Общие папки", "Могут открывать данные в сеть.", "Проверить каждую папку и права на неё."]
+    }
+  },
+  "uk": {
+    "labels": { "heading": "Безпека комп'ютера", "Problem": "Проблеми", "Warning": "Звернути увагу", "Unknown": "Не перевірено", "OK": "Гаразд", "Info": "До відома", "found": "Виявлено", "risk": "Чим небезпечно", "action": "Що зробити", "inventory": "Інвентаризація", "software": "Встановлене ПЗ", "name": "Назва", "version": "Версія", "publisher": "Видавець", "baselineHeading": "Порівняння з еталоном Microsoft", "limited": "Аудит виконано без прав адміністратора, тому частину не перевірено.",
+      "os": "Операційна система", "osBuild": "Збірка", "installed": "Windows встановлено", "lastBoot": "Останній запуск", "hardware": "Обладнання", "domain": "Домен" },
+    "checks": {
+      "secureboot": ["Secure Boot", "Без нього шкідливий код може завантажитися раніше за Windows.", "Увімкнути Secure Boot у налаштуваннях UEFI."],
+      "secureboot2023": ["Сертифікат Secure Boot 2023", "Сертифікати 2011 року спливають у 2026; без нових завантажувальні компоненти перестануть отримувати довірені оновлення.", "Встановити оновлення Windows та прошивки від виробника."],
+      "tpm": ["TPM", "На TPM спираються BitLocker і захист облікових даних.", "Увімкнути TPM у налаштуваннях UEFI."],
+      "bitlocker": ["BitLocker на системному диску", "У разі втрати чи крадіжки комп'ютера доступні всі дані.", "Увімкнути BitLocker і зберігати ключ відновлення централізовано."],
+      "firewall": ["Брандмауер Windows", "Вимкнений профіль відкриває мережеві служби.", "Увімкнути всі три профілі."],
+      "defender": ["Microsoft Defender", "Вимкнений або застарілий захист пропускає відомі загрози.", "Увімкнути захист у реальному часі та Tamper Protection, оновити сигнатури. Якщо встановлено інший антивірус, перевірити його окремо."],
+      "exclusions": ["Винятки Defender", "Шкідливий файл у виключеному місці не перевіряється.", "Прибрати винятки, які ніхто не може обґрунтувати."],
+      "admins": ["Локальні адміністратори", "Кожен із них повністю керує комп'ютером.", "Залишити лише тих, кому це потрібно."],
+      "builtin": ["Вбудовані Адміністратор і Гість", "Відомі всім облікові записи часто атакують.", "Вимкнути обидва."],
+      "accounts": ["Локальні облікові записи", "Слабкі та забуті облікові записи дають легкий вхід.", "Вимагати паролі та вимкнути невикористовувані."],
+      "laps": ["Політика LAPS", "Однаковий пароль локального адміністратора дозволяє переміщатися між комп'ютерами.", "Налаштувати Windows LAPS."],
+      "autologon": ["Автоматичний вхід", "Будь-хто з фізичним доступом отримує обліковий запис, а пароль можна витягти.", "Вимкнути автовхід і видалити збережений пароль."],
+      "credentials": ["Збережені облікові дані", "Ними може скористатися шкідлива програма користувача.", "Переглянути диспетчер облікових даних і прибрати зайве."],
+      "applocker": ["AppLocker", "Без примусових правил запускається будь-яка програма.", "Спланувати правила AppLocker, почавши з режиму аудиту."],
+      "updates": ["Оновлення Windows", "Без патчів залишаються відкритими відомі вразливості.", "Встановити актуальні оновлення."],
+      "reboot": ["Очікується перезавантаження", "Встановлені оновлення ще не діють.", "Перезавантажити комп'ютер."],
+      "uac": ["Контроль облікових записів (UAC)", "Без нього програми мовчки отримують права адміністратора.", "Увімкнути UAC."],
+      "rdp": ["Віддалений робочий стіл", "Часта точка входу під час підбору паролів.", "Вимкнути, якщо не потрібен; інакше вимагати NLA та обмежити доступ."],
+      "smb1": ["Протокол SMB1", "Застарілий протокол із відомими атаками.", "Вимкнути SMB1."],
+      "shares": ["Спільні папки", "Можуть відкривати дані в мережу.", "Перевірити кожну папку та права на неї."]
+    }
+  }
+}

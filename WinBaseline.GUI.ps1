@@ -228,7 +228,9 @@ $btnReport.add_Click({
     $dialog.InitialDirectory = Get-WBUserDesktop
     if ($dialog.ShowDialog($form) -eq 'OK') {
         Invoke-Guarded {
-            Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage
+            $audit = $null
+            if ([IO.Path]::GetExtension($dialog.FileName) -ne '.csv') { $audit = Invoke-Background 'Get-WBAudit' | Select-Object -First 1 }
+            Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage -Audit $audit
             Write-Log ($L.saved -f $dialog.FileName)
         }
     }

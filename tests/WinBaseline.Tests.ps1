@@ -315,3 +315,33 @@ InModuleScope WinBaseline {
         }
     }
 }
+
+InModuleScope WinBaseline {
+    Describe 'Audit checks' {
+        It 'flags exclusions that hide user-writable places and script hosts' {
+            Test-WBRiskyExclusion 'Path' 'C:\' | Should Be $true
+            Test-WBRiskyExclusion 'Path' 'C:\Users\a\Downloads' | Should Be $true
+            Test-WBRiskyExclusion 'Process' 'powershell.exe' | Should Be $true
+            Test-WBRiskyExclusion 'Extension' '.exe' | Should Be $true
+            Test-WBRiskyExclusion 'Path' 'D:\SQLData' | Should Be $false
+        }
+        It 'counts saved credentials in any language without keeping them' {
+            Get-WBStoredCredentialCount @('Saved:', '    Target: LegacyGeneric:target=a', '    X: Domain:target=b', '    User: c') | Should Be 2
+        }
+        It 'grades patch age' {
+            Get-WBPatchStatus 10 | Should Be 'OK'
+            Get-WBPatchStatus 60 | Should Be 'Warning'
+            Get-WBPatchStatus 120 | Should Be 'Problem'
+        }
+        It 'turns a failing check into Unknown, not OK' {
+            (Invoke-WBAuditCheck 'x' { Write-Error 'denied' }).Status | Should Be 'Unknown'
+        }
+        It 'has a title, risk and action in every language for every check' {
+            $ids = [regex]::Matches((Get-Content "$script:ModuleRoot\src\Audit.ps1" -Raw), "Invoke-WBAuditCheck '(\w+)'") | ForEach-Object { $_.Groups[1].Value }
+            $texts = Get-Content "$script:ModuleRoot\data\audit.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($language in 'en', 'ru', 'uk') {
+                foreach ($id in $ids) { @($texts.$language.checks.$id).Count | Should Be 3 }
+            }
+        }
+    }
+}
