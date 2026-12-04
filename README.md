@@ -4,7 +4,7 @@ Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Wind
 
 Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copied into this repository.
 
-> **Test in a virtual machine first.** Apply and Restore have been run end to end with the 26H2 baseline in one VirtualBox VM (Windows 11 build 26300): 425 of 425 settings passed after Apply, and after Restore and a reboot the registry values, security policy and audit policy matched the backup. **Not tested:** applying 24H2 or 25H2, physical hardware, domain members, rolling back through System Restore, AppLocker, and Credential Guard actually running.
+> **Test in a virtual machine first.** Apply and Restore have been run end to end with the 26H2 baseline in one VirtualBox VM (Windows 11 build 26300): 425 of 425 settings passed after Apply, and after Restore and a reboot the registry values, security policy and audit policy matched the backup. AppLocker audit, enforcement and removal were also run in that VM. **Not tested:** applying 24H2 or 25H2, physical hardware, domain members, rolling back through System Restore, and Credential Guard actually running.
 
 ![WinBaseline window](docs/screenshot.png)
 
@@ -69,7 +69,11 @@ Disable-WBAppLocker             # back to the policy that existed before
 
 In the window: the **AppLocker** button.
 
-Standard users may run programs from Windows and Program Files (without the known user-writable folders), installers from the Windows Installer cache and signed Store apps. Administrators may run anything. DLL rules are not used.
+Standard users may run programs from Windows and Program Files (without the known user-writable folders) and from the Microsoft Defender platform folder, installers from the Windows Installer cache and signed Store apps. Administrators may run anything. DLL rules are not used.
+
+- **Give people standard accounts.** In the test VM, a member of the Administrators group could start any `.exe` even without elevation (the administrators rule matched), while scripts were blocked.
+- OneDrive installed per user lives in the profile and would be blocked for standard users.
+- Removing the policy leaves the Application Identity service running until a reboot.
 
 - This policy is the project's own, **not** a Microsoft baseline.
 - Programs installed in the user profile are blocked when enforced. Review audit events first.

@@ -35,6 +35,8 @@ function Get-WBAppLockerXml {
             & $pathRule 'Program Files' $everyone '%PROGRAMFILES%\*' $null
             & $pathRule 'Windows, except user-writable folders' $everyone '%WINDIR%\*' $script:WritableWindowsPaths
         }
+        # Defender keeps its updated programs outside Program Files; without this rule parts of it are blocked.
+        if ($type -eq 'Exe') { $rules = @($rules) + (& $pathRule 'Microsoft Defender platform' $everyone '%OSDRIVE%\ProgramData\Microsoft\Windows Defender\Platform\*' $null) }
         $all = if ($type -eq 'Msi') { '*.*' } else { '*' }
         "<RuleCollection Type=`"$type`" EnforcementMode=`"$enforcement`">$($rules -join '')$(& $pathRule 'Administrators' $admins $all $null)</RuleCollection>"
     }
@@ -45,12 +47,31 @@ function Get-WBAppLockerXml {
     "<AppLockerPolicy Version=`"1`">$($collections -join '')$appx</AppLockerPolicy>"
 }
 
-function Set-WBAppIdService {
-    param([ValidateSet('auto', 'demand', 'disabled')][string]$StartType)
-    # AppIDSvc is a protected service: Set-Service is refused, sc.exe is the supported way.
-    Invoke-WBNative sc.exe @('config', 'AppIDSvc', 'start=', $StartType)
+# AppIDSvc is a protected service. Windows lets sc.exe make it automatic but refuses (access denied) to change
+# it back, and Set-Service is refused too; the previous start type can only be written to the registry.
+function Enable-WBAppIdService { Invoke-WBNative sc.exe @('config', 'AppIDSvc', 'start=', 'auto') }
+
+function Restore-WBAppIdService {
+    param([Parameter(Mandatory)][ValidateRange(2, 4)][int]$Start)
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\AppIDSvc' -Name Start -Value $Start -ErrorAction Stop
 }
 
+# The previous policy with every collection it lacked switched off explicitly. A policy that merely lacks a
+# collection leaves that collection enforced: an empty policy released programs but kept scripts blocked.
+# It has to be one policy: applying "all off" and then the previous one in a row loses the first step.
+function Get-WBAppLockerRestoreXml {
+    param([Parameter(Mandatory)][string]$PreviousXml)
+    $policy = [xml]$PreviousXml
+    $present = @($policy.DocumentElement.ChildNodes | ForEach-Object { $_.GetAttribute('Type') })
+    foreach ($type in 'Appx', 'Dll', 'Exe', 'Msi', 'Script') {
+        if ($present -contains $type) { continue }
+        $collection = $policy.CreateElement('RuleCollection')
+        $collection.SetAttribute('Type', $type)
+        $collection.SetAttribute('EnforcementMode', 'NotConfigured')
+        $null = $policy.DocumentElement.AppendChild($collection)
+    }
+    $policy.OuterXml
+}
 function Get-WBAppLockerBackupPath { Join-Path (Get-WBDataRoot) 'applocker' }
 
 function Test-WBAppLockerBackup { Test-Path (Join-Path (Get-WBAppLockerBackupPath) 'state.json') }
@@ -80,7 +101,7 @@ function Enable-WBAppLocker {
     $policy = Join-Path $root 'applocker-policy.xml'
     Get-WBAppLockerXml -Mode $Mode | Set-Content $policy -Encoding UTF8
     Set-AppLockerPolicy -XmlPolicy $policy -ErrorAction Stop
-    Set-WBAppIdService auto
+    Enable-WBAppIdService
     Start-Service AppIDSvc -ErrorAction Stop
 }
 
@@ -97,9 +118,11 @@ function Disable-WBAppLocker {
 
     $dir = Get-WBAppLockerBackupPath
     $state = Get-Content (Join-Path $dir 'state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    Set-AppLockerPolicy -XmlPolicy (Join-Path $dir 'previous.xml') -ErrorAction Stop
-    $start = switch ($state.ServiceStart) { 2 { 'auto' } 4 { 'disabled' } default { 'demand' } }
-    Set-WBAppIdService $start
+    $restore = Join-Path $dir 'restore.xml'
+    Get-WBAppLockerRestoreXml -PreviousXml (Get-Content (Join-Path $dir 'previous.xml') -Raw -Encoding UTF8) | Set-Content $restore -Encoding UTF8
+    Set-AppLockerPolicy -XmlPolicy $restore -ErrorAction Stop
+    $start = if ($state.ServiceStart -in 2, 3, 4) { [int]$state.ServiceStart } else { 3 }
+    Restore-WBAppIdService $start
     Remove-Item $dir -Recurse -Force
 }
 
@@ -120,6 +143,8 @@ function Get-WBAppLockerEvent {
         throw
     }
     foreach ($e in $events) {
+        # PowerShell creates and runs these probe files itself to learn which language mode to use.
+        if ($e.Message -match '__PSSCRIPTPOLICYTEST_') { continue }
         [pscustomobject]@{
             Time    = $e.TimeCreated
             Result  = $(if ($e.Id -in 8003, 8006, 8021) { 'WouldBlock' } else { 'Blocked' })

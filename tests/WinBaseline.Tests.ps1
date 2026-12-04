@@ -520,3 +520,25 @@ Describe 'Launcher' {
         (Get-Content (Join-Path $PSScriptRoot '..\Run GUI.bat') -Raw) | Should Match '(?m)^start "" conhost\.exe powershell .*-WindowStyle Hidden'
     }
 }
+
+Describe 'AppLocker policy' {
+    It 'switches off every collection the previous policy did not have' {
+        InModuleScope WinBaseline {
+            $xml = [xml](Get-WBAppLockerRestoreXml -PreviousXml '<AppLockerPolicy Version="1" />')
+            ($xml.AppLockerPolicy.RuleCollection | ForEach-Object { "$($_.Type)=$($_.EnforcementMode)" }) -join ',' | Should Be 'Appx=NotConfigured,Dll=NotConfigured,Exe=NotConfigured,Msi=NotConfigured,Script=NotConfigured'
+        }
+    }
+    It 'keeps the collections of the previous policy' {
+        InModuleScope WinBaseline {
+            $xml = [xml](Get-WBAppLockerRestoreXml -PreviousXml '<AppLockerPolicy Version="1"><RuleCollection Type="Exe" EnforcementMode="Enabled" /></AppLockerPolicy>')
+            @($xml.AppLockerPolicy.RuleCollection).Count | Should Be 5
+            ($xml.AppLockerPolicy.RuleCollection | Where-Object { $_.Type -eq 'Exe' }).EnforcementMode | Should Be 'Enabled'
+        }
+    }
+    It 'lets the Defender platform folder run' {
+        InModuleScope WinBaseline {
+            $exe = ([xml](Get-WBAppLockerXml)).AppLockerPolicy.RuleCollection | Where-Object { $_.Type -eq 'Exe' }
+            @($exe.FilePathRule | Where-Object { $_.Conditions.FilePathCondition.Path -like '*Windows Defender\Platform\*' }).Count | Should Be 1
+        }
+    }
+}
