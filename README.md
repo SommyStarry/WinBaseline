@@ -10,6 +10,8 @@ Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copi
 
 *Check result on a Windows 11 virtual machine without the baseline applied.*
 
+Plain-language docs (Russian): [project overview](docs/overview-ru.md), [quick-start guide](docs/quickstart-ru.md).
+
 ## Run it (portable)
 
 Nothing is installed. Use a fresh copy for each audit.
