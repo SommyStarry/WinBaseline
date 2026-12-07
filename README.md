@@ -10,7 +10,7 @@ Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copi
 
 *Check result on a Windows 11 virtual machine without the baseline applied.*
 
-Plain-language docs (Russian): [project overview](docs/overview-ru.md), [quick-start guide](docs/quickstart-ru.md).
+Plain-language docs (Russian): project overview ([md](docs/overview-ru.md), [pdf](docs/overview-ru.pdf)), quick-start guide ([md](docs/quickstart-ru.md), [pdf](docs/quickstart-ru.pdf)).
 
 ## Run it (portable)
 
