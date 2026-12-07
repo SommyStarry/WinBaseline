@@ -40,7 +40,6 @@ $btnCheck = New-Control Button @{ AutoSize = $true }
 $btnApply = New-Control Button @{ AutoSize = $true }
 $btnRestore = New-Control Button @{ AutoSize = $true }
 $btnReport = New-Control Button @{ AutoSize = $true }
-$btnCompare = New-Control Button @{ AutoSize = $true }
 $btnAppLocker = New-Control Button @{ AutoSize = $true }
 $btnRdp = New-Control Button @{ AutoSize = $true }
 $btnElevate = New-Control Button @{ AutoSize = $true }
@@ -141,7 +140,7 @@ function Update-Texts {
     $btnDownload.Text = $L.download; $btnCheck.Text = $L.check; $btnApply.Text = $L.apply
     $btnRestore.Text = $L.restore; $btnReport.Text = $L.report; $btnElevate.Text = $L.elevate
     $chkFailed.Text = $L.onlyFailed
-    $btnCompare.Text = $L.compare; $chkUpdates.Text = $L.checkUpdates; $chkAnonymous.Text = $L.anonymous
+    $chkUpdates.Text = $L.checkUpdates; $chkAnonymous.Text = $L.anonymous
     $btnRdp.Text = $L.rdpFix
     $btnAppLocker.Text = $L.appLocker
     $miAudit.Text = $L.appLockerAudit; $miEnforce.Text = $L.appLockerEnforce
@@ -249,25 +248,6 @@ $btnReport.add_Click({
             Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage -Audit $audit -Anonymize:$chkAnonymous.Checked
             Write-Log ($L.saved -f $dialog.FileName)
         }
-    }
-})
-$btnCompare.add_Click({
-    $open = New-Object System.Windows.Forms.OpenFileDialog
-    $open.Filter = 'HTML (*.html)|*.html'
-    $open.InitialDirectory = Get-WBUserDesktop
-    $open.Title = $L.compareOld
-    if ($open.ShowDialog($form) -ne 'OK') { return }
-    $old = $open.FileName
-    $open.Title = $L.compareNew; $open.FileName = ''
-    if ($open.ShowDialog($form) -ne 'OK') { return }
-    $save = New-Object System.Windows.Forms.SaveFileDialog
-    $save.Filter = 'HTML (*.html)|*.html'
-    $save.InitialDirectory = Get-WBUserDesktop
-    $save.FileName = "WinBaseline-changes-$(Get-Date -Format 'yyyyMMdd-HHmm')"
-    if ($save.ShowDialog($form) -ne 'OK') { return }
-    Invoke-Guarded {
-        $number = Export-WBComparison -OldPath $old -NewPath $open.FileName -Path $save.FileName -Language $script:ReportLanguage
-        Write-Log ($L.compared -f $number, $save.FileName)
     }
 })
 $btnElevate.add_Click({
