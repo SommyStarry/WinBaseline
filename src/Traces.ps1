@@ -136,9 +136,31 @@ function Get-WBStartupBinary {
     $missing.GetEnumerator() | ForEach-Object { [pscustomobject]@{ Path = $_.Key; Source = $_.Value; Found = $false } }
 }
 
+# SoftwareLicensingProduct.LicenseStatus
+function Get-WBLicenseName {
+    param([int]$Status)
+    switch ($Status) {
+        0 { 'Unlicensed' } 1 { 'Licensed' } 2 { 'OOBGrace' } 3 { 'OOTGrace' } 4 { 'NonGenuineGrace' } 5 { 'Notification' } 6 { 'ExtendedGrace' }
+        default { "Status$Status" }
+    }
+}
+
+# Activated is fine; a grace period or no activation needs attention; "non-genuine" is a problem.
+function Get-WBLicenseStatus {
+    param([int[]]$Status)
+    if ($Status -contains 4) { 'Problem' } elseif (@($Status | Where-Object { $_ -ne 1 }).Count) { 'Warning' } else { 'OK' }
+}
+
 function Get-WBTraceFinding {
     $indicator = Get-WBIndicator
     $admin = Test-WBAdmin
+
+    Invoke-WBAuditCheck 'activation' {
+        $products = @(Get-CimInstance SoftwareLicensingProduct -Filter 'PartialProductKey IS NOT NULL')
+        if (-not $products.Count) { throw 'No installed product key was found.' }
+        $notes = foreach ($p in $products) { "$($p.Name): $($p.Description -replace '^.*,\s*', ''), license: $(Get-WBLicenseName $p.LicenseStatus)" }
+        New-WBFinding 'activation' (Get-WBLicenseStatus @($products | ForEach-Object { [int]$_.LicenseStatus })) $notes
+    }
 
     Invoke-WBAuditCheck 'kms' {
         $notes = @()
@@ -146,10 +168,8 @@ function Get-WBTraceFinding {
         $key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\SoftwareProtectionPlatform'
         $hosts = @(Get-WBRegistryData $key 'KeyManagementServiceName')
         $products = @(Get-CimInstance SoftwareLicensingProduct -Filter 'PartialProductKey IS NOT NULL')
-        foreach ($p in $products) {
-            $notes += "$($p.Name): $($p.Description -replace '^.*,\s*', ''), license status $($p.LicenseStatus)"
-            $hosts += $p.KeyManagementServiceMachine, $p.DiscoveredKeyManagementServiceMachineName
-        }
+        # The licence itself is the 'activation' check; here only where activation comes from.
+        foreach ($p in $products) { $hosts += $p.KeyManagementServiceMachine, $p.DiscoveredKeyManagementServiceMachineName }
         $hosts = @($hosts | Where-Object { $_ } | Sort-Object -Unique)
         foreach ($name in $hosts) { $notes += "KMS server: $name" }
         if ($hosts.Count -and -not (Get-CimInstance Win32_ComputerSystem).PartOfDomain) { $status = 'Warning' }
@@ -167,7 +187,7 @@ function Get-WBTraceFinding {
             }
         )
         if ($traces.Count) { $status = 'Problem'; $notes += $traces }
-        New-WBFinding 'kms' $status $notes
+        New-WBFinding 'kms' $status $(if ($notes.Count) { $notes } else { 'No KMS server and no activator traces' })
     }
 
     Invoke-WBAuditCheck 'tasks' {

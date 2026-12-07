@@ -616,6 +616,17 @@ Describe 'Audit details in the report language' {
             }
         }
     }
+    It 'rates the licence and names its status' {
+        InModuleScope WinBaseline {
+            Get-WBLicenseStatus 1, 1 | Should Be 'OK'
+            Get-WBLicenseStatus 1, 5 | Should Be 'Warning'
+            Get-WBLicenseStatus 2 | Should Be 'Warning'
+            Get-WBLicenseStatus 1, 4 | Should Be 'Problem'
+            $uk = (Get-Content (Join-Path $script:ModuleRoot 'data\audit.json') -Raw -Encoding UTF8 | ConvertFrom-Json).uk
+            ConvertTo-WBLocalText "Windows(R), Professional edition: RETAIL channel, license: $(Get-WBLicenseName 5)" @($uk.phrases) $uk.words |
+                Should Be 'Windows(R), Professional edition: RETAIL channel, ліцензія: не активовано'
+        }
+    }
     It 'keeps summary lines when names are removed' {
         InModuleScope WinBaseline {
             $audit = [pscustomobject]@{ Elevated = $true; Inventory = [ordered]@{}; Software = @()
