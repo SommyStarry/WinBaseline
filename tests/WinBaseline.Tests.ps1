@@ -678,6 +678,15 @@ InModuleScope WinBaseline {
         }
     }
 
+    Describe 'Get-WBDefaultLanguage' {
+        It 'picks ru and uk by culture, and falls back to en for anything else' {
+            Get-WBDefaultLanguage -Culture 'ru' | Should Be 'ru'
+            Get-WBDefaultLanguage -Culture 'uk' | Should Be 'uk'
+            Get-WBDefaultLanguage -Culture 'en' | Should Be 'en'
+            Get-WBDefaultLanguage -Culture 'de' | Should Be 'en'
+        }
+    }
+
     Describe 'Disable-WBLocalAccountRdp' {
         It 'adds the local-account SID back and keeps the rest of the right' {
             Mock Test-WBAdmin { $true }
@@ -717,6 +726,24 @@ InModuleScope WinBaseline {
             Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = 'Guests,*S-1-5-113' } } }
             Disable-WBLocalAccountRdp -Confirm:$false | Should Be $false
             Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $Arguments -contains '/export' }
+        }
+        It 'replaces an existing but empty-valued line instead of adding a second one' {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            # secedit exported the right with nobody on it yet: present as a line, but with an empty value.
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = '' } } }
+            Mock Get-Content { '[Privilege Rights]', 'SeDenyRemoteInteractiveLogonRight = ', 'SeNetworkLogonRight = *S-1-1-0' } -ParameterFilter { "$Path" -like '*secpol.inf' }
+            $script:mergedContent = $null
+            Mock Invoke-WBNative {
+                if ($Arguments -contains '/configure') {
+                    $cfg = $Arguments[$Arguments.IndexOf('/cfg') + 1]
+                    $script:mergedContent = Get-Content $cfg -Raw
+                }
+            }
+            Disable-WBLocalAccountRdp -Confirm:$false | Should Be $true
+            $denyLines = @($script:mergedContent -split "`r?`n" | Where-Object { $_.Trim() -match '^SeDenyRemoteInteractiveLogonRight\s*=' })
+            $denyLines.Count | Should Be 1
+            $denyLines[0].Trim() | Should Be 'SeDenyRemoteInteractiveLogonRight = *S-1-5-113'
         }
     }
 }

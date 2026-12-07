@@ -9,9 +9,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 Import-Module (Join-Path $PSScriptRoot 'WinBaseline.psm1') -Force
 
-if (-not $Language) {
-    $Language = switch ((Get-UICulture).TwoLetterISOLanguageName) { 'ru' { 'ru' }; 'uk' { 'uk' }; default { 'en' } }
-}
+if (-not $Language) { $Language = Get-WBDefaultLanguage }
 $script:Results = @()
 
 function Import-Strings([string]$code) {

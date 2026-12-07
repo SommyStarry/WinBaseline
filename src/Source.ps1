@@ -5,6 +5,13 @@ function Test-WBAdmin {
     (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# The window's language when -Language is not given: Russian and Ukrainian by the signed-in user's own
+# language, English for everyone else (lang\<code>.json must exist for whatever this returns).
+function Get-WBDefaultLanguage {
+    param([string]$Culture = (Get-UICulture).TwoLetterISOLanguageName)
+    switch ($Culture) { 'ru' { 'ru' }; 'uk' { 'uk' }; default { 'en' } }
+}
+
 # SID of the person signed in to this session. With Administrator protection (which the Microsoft baseline
 # turns on) an elevated process runs as a separate system-managed account with its own HKCU and folders.
 function Get-WBUserSid {

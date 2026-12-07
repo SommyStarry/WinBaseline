@@ -16,6 +16,31 @@ function Get-WBLocalAccountRdpDenial {
     } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# Writes a new comma-separated SID list for one Privilege Rights entry, inserting the line right after the
+# section header when the right has no line of its own yet (secedit omits a right with nobody assigned to
+# it), so there is never more than one line for the same right.
+function Set-WBPrivilegeRightSidList {
+    param(
+        [Parameter(Mandatory)][string]$Dir,
+        [Parameter(Mandatory)][string]$Inf,
+        [Parameter(Mandatory)][string]$Right,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Value
+    )
+    $content = Get-Content $Inf
+    $hasLine = @($content | Where-Object { $_.Trim() -match "^$Right\s*=" }).Count -gt 0
+    $lines = if ($hasLine) {
+        foreach ($line in $content) { if ($line.Trim() -match "^$Right\s*=") { "$Right = $Value" } else { $line } }
+    } else {
+        foreach ($line in $content) {
+            $line
+            if ($line.Trim() -eq '[Privilege Rights]') { "$Right = $Value" }
+        }
+    }
+    $merged = Join-Path $Dir 'secpol-fix.inf'
+    $lines | Set-Content $merged -Encoding Unicode
+    Invoke-WBNative secedit.exe @('/configure', '/db', (Join-Path $Dir 'fix.sdb'), '/cfg', $merged, '/areas', 'USER_RIGHTS', '/overwrite', '/quiet')
+}
+
 function Enable-WBLocalAccountRdp {
     <#
     .SYNOPSIS
@@ -27,6 +52,10 @@ function Enable-WBLocalAccountRdp {
     local accounts, this removes only those two SIDs from the deny right and leaves everything else
     (including who the right still denies) untouched. It does not turn RDP on, require Network Level
     Authentication, or add anyone to the "Remote Desktop Users" group.
+
+    Disable-WBLocalAccountRdp only ever restores "Local account" (the SID the Microsoft baseline itself
+    sets): if "Local account and member of Administrators group" was denied from some other source, removing
+    it here is not reversible through that function.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param()
@@ -42,12 +71,7 @@ function Enable-WBLocalAccountRdp {
         $new = $kept -join ','
         if ($new -eq $current) { return $false }
         if (-not $PSCmdlet.ShouldProcess($right, 'Allow local accounts to log on through Remote Desktop')) { return $false }
-        $lines = foreach ($line in Get-Content $inf) {
-            if ($line.Trim() -match "^$right\s*=") { "$right = $new" } else { $line }
-        }
-        $merged = Join-Path $dir 'secpol-fix.inf'
-        $lines | Set-Content $merged -Encoding Unicode
-        Invoke-WBNative secedit.exe @('/configure', '/db', (Join-Path $dir 'fix.sdb'), '/cfg', $merged, '/areas', 'USER_RIGHTS', '/overwrite', '/quiet')
+        Set-WBPrivilegeRightSidList -Dir $dir -Inf $inf -Right $right -Value $new
         $true
     } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -57,9 +81,10 @@ function Disable-WBLocalAccountRdp {
     .SYNOPSIS
     Denies local accounts the right to log on through Remote Desktop again, matching the Microsoft baseline.
     .DESCRIPTION
-    The reverse of Enable-WBLocalAccountRdp: adds the "Local account" SID back to the "Deny log on through
-    Remote Desktop Services" right, the way the Microsoft baseline sets it, and leaves everything else in
-    that right untouched. Use this once local accounts no longer need Remote Desktop on this computer.
+    Adds the "Local account" SID back to the "Deny log on through Remote Desktop Services" right, the way
+    the Microsoft baseline itself sets it, and leaves everything else in that right untouched. Use this once
+    local accounts no longer need Remote Desktop on this computer. It is not a full undo of
+    Enable-WBLocalAccountRdp: see that function's notes on "Local account and member of Administrators group".
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param()
@@ -76,19 +101,7 @@ function Disable-WBLocalAccountRdp {
         if ($sid -in $kept) { return $false }
         $new = ($kept + $sid) -join ','
         if (-not $PSCmdlet.ShouldProcess($right, 'Deny local accounts the right to log on through Remote Desktop')) { return $false }
-        $lines = if ($current) {
-            foreach ($line in Get-Content $inf) {
-                if ($line.Trim() -match "^$right\s*=") { "$right = $new" } else { $line }
-            }
-        } else {
-            foreach ($line in Get-Content $inf) {
-                $line
-                if ($line.Trim() -eq '[Privilege Rights]') { "$right = $new" }
-            }
-        }
-        $merged = Join-Path $dir 'secpol-fix.inf'
-        $lines | Set-Content $merged -Encoding Unicode
-        Invoke-WBNative secedit.exe @('/configure', '/db', (Join-Path $dir 'fix.sdb'), '/cfg', $merged, '/areas', 'USER_RIGHTS', '/overwrite', '/quiet')
+        Set-WBPrivilegeRightSidList -Dir $dir -Inf $inf -Right $right -Value $new
         $true
     } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
