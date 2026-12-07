@@ -115,6 +115,30 @@ InModuleScope WinBaseline {
             Restore-WBState -BackupPath $backup -Confirm:$false -OnProgress { }
             ($script:calls -join ' ') | Should Be 'secedit.exe gpupdate.exe auditpol.exe'
         }
+        It 'restores an Extra setting too, and does not choke when an old backup has none' {
+            $script:saved = @()
+            Mock Set-WBSavedValue { $script:saved += "$Key\$($Saved.Name)" }
+            $backup = Join-Path $TestDrive 'backup-extra'
+            New-Item -ItemType Directory $backup | Out-Null
+            '[Privilege Rights]' | Set-Content (Join-Path $backup 'secpol.inf')
+            @{
+                User = 'S-1-5-21-1-2-3-1000'; Created = 'x'; Folders = @(); Registry = @(); Templates = @(); Rights = @(); XboxTaskEnabled = $false
+                Extra = @(@{ Scope = 'Computer'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; Name = 'DontDisplayLastUserName'; Exists = $true; Type = 'DWord'; Value = 0 })
+            } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $backup 'state.json')
+            Restore-WBState -BackupPath $backup -Confirm:$false -OnProgress { }
+            $script:saved | Should Be @('SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\DontDisplayLastUserName')
+        }
+    }
+
+    Describe 'Extra settings (not part of the Microsoft package)' {
+        It 'is DontDisplayLastUserName=1 under Policies\System' {
+            $x = Get-WBExtraSetting
+            $x.Scope | Should Be 'Computer'
+            $x.Key | Should Be 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+            $x.Name | Should Be 'DontDisplayLastUserName'
+            $x.Type | Should Be 'DWord'
+            $x.Value | Should Be 1
+        }
     }
 
     Describe 'Native commands' {

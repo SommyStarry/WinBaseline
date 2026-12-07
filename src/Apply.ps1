@@ -1,5 +1,15 @@
 ﻿# Backup, apply (the steps of Microsoft's Baseline-LocalInstall.ps1) and restore of the previous state.
 
+# Settings Invoke-WBBaseline applies on top of the Microsoft package, at the user's request. Not part of
+# the baseline itself and not compared against it; backed up and restored the same way as the real settings.
+function Get-WBExtraSetting {
+    [pscustomobject]@{
+        Scope = 'Computer'; Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+        Name  = 'DontDisplayLastUserName'; Type = 'DWord'; Value = 1
+        Label = 'Hide the last signed-in user at sign-in'
+    }
+}
+
 $script:XboxTaskPath = '\Microsoft\XblGameSave\'
 $script:XboxTaskName = 'XblGameSaveTask'
 
@@ -100,6 +110,12 @@ function Backup-WBState {
         [pscustomobject]@{ Scope = $scope; Key = $key; Name = $name; Exists = $r.Exists; Type = $r.Type; Value = $r.Value }
     }
 
+    # Not part of the Microsoft package: our own addition, backed up and restored the same way.
+    $extra = foreach ($x in Get-WBExtraSetting) {
+        $r = Get-WBRegistryValue $x.Scope $x.Key $x.Name
+        [pscustomobject]@{ Scope = $x.Scope; Key = $x.Key; Name = $x.Name; Exists = $r.Exists; Type = $r.Type; Value = $r.Value }
+    }
+
     $keys = foreach ($k in Get-WBClearedKey -BaselinePath $BaselinePath) {
         [pscustomobject]@{ Scope = $k.Scope; Key = $k.Key; Values = @(Get-WBKeyValue $k.Scope $k.Key) }
     }
@@ -125,6 +141,7 @@ function Backup-WBState {
         Keys            = @($keys)
         Folders         = @($folders)
         Registry        = @($registry)
+        Extra           = @($extra)
         Templates       = @($templates)
         XboxTaskEnabled = [bool]($task -and $task.State -ne 'Disabled')
         Rights          = @($Setting | Where-Object Kind -eq 'Right' | ForEach-Object Name)
@@ -170,7 +187,7 @@ function Compare-WBBackup {
     if (-not $system) { throw 'Administrator rights are required.' }
     $describe = { param($exists, $type, $value) if ($exists) { "${type}:$(ConvertTo-WBText $value)" } else { 'absent' } }
 
-    foreach ($r in $state.Registry) {
+    foreach ($r in @($state.Registry) + @($state.Extra | Where-Object { $_ })) {
         $now = Get-WBRegistryValue $r.Scope $r.Key $r.Name
         $was = & $describe $r.Exists $r.Type $(if ($r.Exists) { ConvertFrom-WBSavedValue $r.Type $r.Value })
         $is = & $describe $now.Exists $now.Type $now.Value
@@ -286,6 +303,11 @@ function Invoke-WBBaseline {
         Invoke-WBNative $lgpo @('/q', '/s', (Join-Path $config 'DeltaForNonDomainJoined.inf'), '/t', (Join-Path $config 'DeltaForNonDomainJoined.txt'))
     }
 
+    foreach ($x in Get-WBExtraSetting) {
+        & $OnProgress "Setting (not part of the Microsoft package): $($x.Label)"
+        Set-WBSavedValue $x.Scope $x.Key $x
+    }
+
     & $OnProgress 'Done. Reboot the computer.'
     $backup
 }
@@ -302,6 +324,8 @@ function Restore-WBState {
     )
     if (-not (Test-WBAdmin)) { throw 'Administrator rights are required.' }
     $state = Get-Content (Join-Path $BackupPath 'state.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    # Missing in a backup made before Get-WBExtraSetting existed; @($null) would not be an empty array.
+    $extra = @($state.Extra | Where-Object { $_ })
     if ($state.User -ne (Get-WBUserSid)) {
         throw 'This backup belongs to another Windows user. Sign in as that user to restore it.'
     }
@@ -335,7 +359,7 @@ function Restore-WBState {
     }
 
     & $OnProgress 'Restoring registry values'
-    foreach ($r in $state.Registry) {
+    foreach ($r in @($state.Registry) + $extra) {
         & $step "$($r.Key)\$($r.Name)" {
             if ($r.Exists) { Set-WBSavedValue $r.Scope $r.Key $r } else { Remove-WBValue $r.Scope $r.Key $r.Name }
         }

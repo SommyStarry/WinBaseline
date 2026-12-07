@@ -102,6 +102,7 @@ Standard users may run programs from Windows and Program Files (without the know
 - It is written for managed computers. On a domain member, domain GPOs take precedence.
 - It turns on **Administrator protection** (`TypeOfAdminApprovalMode=2`). After the reboot, elevated programs run under a separate system-managed account (`ADMIN_<name>`) with its own Desktop, Documents and `HKCU`. WinBaseline still checks, backs up and restores the signed-in user's settings, and saves reports to that user's Desktop by default.
 - Standard users can no longer elevate, even with an administrator password (`ConsentPromptBehaviorUser=0`).
+- **On top of the Microsoft package, it also hides the last signed-in user at sign-in** (`DontDisplayLastUserName=1`): the sign-in and lock screens show "Other user" instead of a name, and the name has to be typed by hand. This is not part of the baseline itself (Microsoft's 26H2 package does not set it); `Invoke-WBBaseline` sets it anyway because it was asked for, and `Restore-WBState` reverts it with everything else.
 - A reboot is required.
 
 ## Limits
