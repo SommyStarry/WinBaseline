@@ -147,6 +147,10 @@ function Update-Texts {
     $miEvents.Text = $L.appLockerEvents; $miRemove.Text = $L.appLockerRemove
     $miCollect.Text = $L.rulesCollect; $miAddFile.Text = $L.rulesAddFile; $miDelete.Text = $L.rulesDelete
     $miSave.Text = $L.rulesSave; $miLoad.Text = $L.rulesLoad
+    $miAudit.ToolTipText = $L.hintAudit; $miEnforce.ToolTipText = $L.hintEnforce
+    $miEvents.ToolTipText = $L.hintEvents; $miRemove.ToolTipText = $L.hintRemove
+    $miCollect.ToolTipText = $L.hintCollect; $miAddFile.ToolTipText = $L.hintAddFile; $miDelete.ToolTipText = $L.hintDelete
+    $miSave.ToolTipText = $L.hintSave; $miLoad.ToolTipText = $L.hintLoad
     foreach ($c in $columns) { $grid.Columns[$c].HeaderText = $L."col$c" }
     $admin = Test-WBAdmin
     $btnElevate.Visible = -not $admin
@@ -259,6 +263,7 @@ $btnElevate.add_Click({
 })
 # AppLocker is optional and separate from the baseline: nothing here runs unless chosen from this menu.
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
+$menu.ShowItemToolTips = $true
 $miAudit = $menu.Items.Add('audit')
 $miEnforce = $menu.Items.Add('enforce')
 $miEvents = $menu.Items.Add('events')
