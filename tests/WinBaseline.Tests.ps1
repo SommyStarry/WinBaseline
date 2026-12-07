@@ -596,6 +596,65 @@ Describe 'Collected AppLocker rules' {
     }
 }
 
+InModuleScope WinBaseline {
+    Describe 'RDP local-account lockout detection' {
+        $setup = {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            Mock Invoke-WBNative { }
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = '*S-1-5-113' } } }
+            Mock Get-WBRegistryData { if ($Name -eq 'fDenyTSConnections') { 0 } elseif ($Name -eq 'UserAuthentication') { 1 } }
+            Mock Get-BitLockerVolume { }
+        }
+        It 'escalates to a problem on a workgroup computer' {
+            & $setup
+            Mock Get-CimInstance { [pscustomobject]@{ PartOfDomain = $false } }
+            $f = Get-WBSecurityFinding | Where-Object Id -eq 'rdp'
+            $f.Status | Should Be 'Problem'
+            ($f.Detail -join '|') | Should Match 'denied Remote Desktop logon'
+        }
+        It 'does not escalate a domain member' {
+            & $setup
+            Mock Get-CimInstance { [pscustomobject]@{ PartOfDomain = $true } }
+            (Get-WBSecurityFinding | Where-Object Id -eq 'rdp').Status | Should Be 'Warning'
+        }
+    }
+
+    Describe 'Enable-WBLocalAccountRdp' {
+        It 'reports the denied SIDs' {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            Mock Invoke-WBNative { }
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = 'Guests,*S-1-5-113,*S-1-5-114' } } }
+            (Get-WBLocalAccountRdpDenial) -join ',' | Should Be '*S-1-5-113,*S-1-5-114'
+        }
+        It 'strips only the local-account SIDs and keeps the rest of the right' {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = 'Guests,*S-1-5-113,*S-1-5-114' } } }
+            Mock Get-Content { 'SeDenyRemoteInteractiveLogonRight = Guests,*S-1-5-113,*S-1-5-114' } -ParameterFilter { "$Path" -like '*secpol.inf' }
+            $script:mergedContent = $null
+            Mock Invoke-WBNative {
+                if ($Arguments -contains '/configure') {
+                    $cfg = $Arguments[$Arguments.IndexOf('/cfg') + 1]
+                    $script:mergedContent = Get-Content $cfg -Raw
+                }
+            }
+            Enable-WBLocalAccountRdp -Confirm:$false | Should Be $true
+            Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $FilePath -eq 'secedit.exe' -and $Arguments -contains '/configure' }
+            $script:mergedContent | Should Match 'SeDenyRemoteInteractiveLogonRight = Guests\s*$'
+        }
+        It 'makes no change when local accounts are not denied' {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            Mock Invoke-WBNative { }
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = 'Guests' } } }
+            Enable-WBLocalAccountRdp -Confirm:$false | Should Be $false
+            Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $Arguments -contains '/export' }
+        }
+    }
+}
+
 Describe 'Audit details in the report language' {
     It 'translates details and leaves unknown text as it is' {
         InModuleScope WinBaseline {

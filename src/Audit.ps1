@@ -178,10 +178,21 @@ function Get-WBSecurityFinding {
         # Group policy overrides the local setting in both directions.
         $deny = Get-WBRegistryData $policy 'fDenyTSConnections'
         if ($null -eq $deny) { $deny = Get-WBRegistryData $key 'fDenyTSConnections' }
-        if ($deny -ne 0) { New-WBFinding 'rdp' 'OK' 'Remote Desktop: off'; return }
-        $nla = Get-WBRegistryData $policy 'UserAuthentication'
-        if ($null -eq $nla) { $nla = Get-WBRegistryData "$key\WinStations\RDP-Tcp" 'UserAuthentication' }
-        New-WBFinding 'rdp' $(if ($nla -eq 1) { 'Warning' } else { 'Problem' }) 'Remote Desktop: on', "Network Level Authentication: $($nla -eq 1)"
+        $notes = @()
+        $status = if ($deny -ne 0) { $notes += 'Remote Desktop: off'; 'OK' } else {
+            $nla = Get-WBRegistryData $policy 'UserAuthentication'
+            if ($null -eq $nla) { $nla = Get-WBRegistryData "$key\WinStations\RDP-Tcp" 'UserAuthentication' }
+            $notes += 'Remote Desktop: on', "Network Level Authentication: $($nla -eq 1)"
+            if ($nla -eq 1) { 'Warning' } else { 'Problem' }
+        }
+        # The Microsoft baseline denies this right to "Local account" (and admins) on the Computer GPO; the
+        # non-domain-joined delta does not undo it. On a workgroup computer that still needs RDP with local
+        # accounts, Enable-WBLocalAccountRdp restores it (see README).
+        if ($admin -and @(Get-WBLocalAccountRdpDenial).Count) {
+            $notes += 'Local accounts are denied Remote Desktop logon by user rights policy'
+            if (-not (Get-CimInstance Win32_ComputerSystem).PartOfDomain) { $status = 'Problem' }
+        }
+        New-WBFinding 'rdp' $status $notes
     }
     Invoke-WBAuditCheck 'smb1' {
         & $needAdmin

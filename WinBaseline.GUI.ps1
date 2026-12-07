@@ -42,6 +42,7 @@ $btnRestore = New-Control Button @{ AutoSize = $true }
 $btnReport = New-Control Button @{ AutoSize = $true }
 $btnCompare = New-Control Button @{ AutoSize = $true }
 $btnAppLocker = New-Control Button @{ AutoSize = $true }
+$btnRdp = New-Control Button @{ AutoSize = $true }
 $btnElevate = New-Control Button @{ AutoSize = $true }
 $chkFailed = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
 $chkUpdates = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
@@ -141,6 +142,7 @@ function Update-Texts {
     $btnRestore.Text = $L.restore; $btnReport.Text = $L.report; $btnElevate.Text = $L.elevate
     $chkFailed.Text = $L.onlyFailed
     $btnCompare.Text = $L.compare; $chkUpdates.Text = $L.checkUpdates; $chkAnonymous.Text = $L.anonymous
+    $btnRdp.Text = $L.rdpFix
     $btnAppLocker.Text = $L.appLocker
     $miAudit.Text = $L.appLockerAudit; $miEnforce.Text = $L.appLockerEnforce
     $miEvents.Text = $L.appLockerEvents; $miRemove.Text = $L.appLockerRemove
@@ -149,7 +151,7 @@ function Update-Texts {
     foreach ($c in $columns) { $grid.Columns[$c].HeaderText = $L."col$c" }
     $admin = Test-WBAdmin
     $btnElevate.Visible = -not $admin
-    $btnApply.Enabled = $admin; $btnRestore.Enabled = $admin
+    $btnApply.Enabled = $admin; $btnRestore.Enabled = $admin; $btnRdp.Enabled = $admin
     $summary.Text = if ($admin) { $L.ready } else { $L.notAdmin }
     Update-Grid
 }
@@ -225,6 +227,13 @@ $btnRestore.add_Click({
         Invoke-Background 'Restore-WBState' @{ BackupPath = $chosen.Path; Confirm = $false }
         Show-Message "$($L.restoreOk)`n`n$($L.reboot)" | Out-Null
         Invoke-Check
+    }
+})
+$btnRdp.add_Click({
+    if ((Show-Message $L.confirmRdpFix 'YesNo' 'Warning') -ne 'Yes') { return }
+    Invoke-Guarded {
+        $changed = Invoke-Background 'Enable-WBLocalAccountRdp' @{ Confirm = $false } | Select-Object -First 1
+        Show-Message $(if ($changed) { $L.rdpFixDone } else { $L.rdpFixNone }) | Out-Null
     }
 })
 $btnReport.add_Click({
