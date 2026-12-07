@@ -1,6 +1,6 @@
 # WinBaseline
 
-Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Windows 11 on a single computer. PowerShell 5.1 module with a WinForms window (Ukrainian / Russian).
+Audit and apply the **Microsoft Security Compliance Toolkit** baselines for Windows 11 on a single computer. PowerShell 5.1 module with a WinForms window (English / Ukrainian / Russian).
 
 Settings are taken from Microsoft's packages **unchanged**. Nothing is hand-copied into this repository.
 

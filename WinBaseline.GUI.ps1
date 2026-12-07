@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('uk', 'ru')][string]$Language,
+    [ValidateSet('uk', 'ru', 'en')][string]$Language,
     # Renders the window to a PNG and exits (used to check the layout).
     [string]$Screenshot
 )
@@ -9,7 +9,9 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 Import-Module (Join-Path $PSScriptRoot 'WinBaseline.psm1') -Force
 
-if (-not $Language) { $Language = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'ru') { 'ru' } else { 'uk' } }
+if (-not $Language) {
+    $Language = switch ((Get-UICulture).TwoLetterISOLanguageName) { 'ru' { 'ru' }; 'uk' { 'uk' }; default { 'en' } }
+}
 $script:Results = @()
 
 function Import-Strings([string]$code) {
@@ -52,7 +54,7 @@ $cmbLanguage = New-Control ComboBox @{ DropDownStyle = 'DropDownList'; Width = 6
 foreach ($b in (Get-WBSource).baselines) { [void]$cmbBaseline.Items.Add($b.version) }
 $match = Get-WBMatchingVersion
 $cmbBaseline.SelectedItem = if ($match) { $match } else { '25H2' }
-[void]$cmbLanguage.Items.AddRange(@('uk', 'ru'))
+[void]$cmbLanguage.Items.AddRange(@('uk', 'ru', 'en'))
 $cmbLanguage.SelectedItem = $Language
 
 $grid = New-Object System.Windows.Forms.DataGridView
