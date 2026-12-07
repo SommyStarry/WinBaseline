@@ -51,3 +51,44 @@ function Enable-WBLocalAccountRdp {
         $true
     } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+function Disable-WBLocalAccountRdp {
+    <#
+    .SYNOPSIS
+    Denies local accounts the right to log on through Remote Desktop again, matching the Microsoft baseline.
+    .DESCRIPTION
+    The reverse of Enable-WBLocalAccountRdp: adds the "Local account" SID back to the "Deny log on through
+    Remote Desktop Services" right, the way the Microsoft baseline sets it, and leaves everything else in
+    that right untouched. Use this once local accounts no longer need Remote Desktop on this computer.
+    #>
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    param()
+    if (-not (Test-WBAdmin)) { throw 'Administrator rights are required.' }
+    $dir = Join-Path (Initialize-WBDataRoot) ('tmp-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    try {
+        $inf = Join-Path $dir 'secpol.inf'
+        Invoke-WBNative secedit.exe @('/export', '/cfg', $inf, '/areas', 'USER_RIGHTS', '/quiet')
+        $right = 'SeDenyRemoteInteractiveLogonRight'
+        $sid = '*S-1-5-113'
+        $current = "$((Read-WBInfFile $inf)['Privilege Rights'][$right])".Trim()
+        $kept = @($current -split ',' | Where-Object { $_ })
+        if ($sid -in $kept) { return $false }
+        $new = ($kept + $sid) -join ','
+        if (-not $PSCmdlet.ShouldProcess($right, 'Deny local accounts the right to log on through Remote Desktop')) { return $false }
+        $lines = if ($current) {
+            foreach ($line in Get-Content $inf) {
+                if ($line.Trim() -match "^$right\s*=") { "$right = $new" } else { $line }
+            }
+        } else {
+            foreach ($line in Get-Content $inf) {
+                $line
+                if ($line.Trim() -eq '[Privilege Rights]') { "$right = $new" }
+            }
+        }
+        $merged = Join-Path $dir 'secpol-fix.inf'
+        $lines | Set-Content $merged -Encoding Unicode
+        Invoke-WBNative secedit.exe @('/configure', '/db', (Join-Path $dir 'fix.sdb'), '/cfg', $merged, '/areas', 'USER_RIGHTS', '/overwrite', '/quiet')
+        $true
+    } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}

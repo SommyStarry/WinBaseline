@@ -677,6 +677,48 @@ InModuleScope WinBaseline {
             Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $Arguments -contains '/export' }
         }
     }
+
+    Describe 'Disable-WBLocalAccountRdp' {
+        It 'adds the local-account SID back and keeps the rest of the right' {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = 'Guests' } } }
+            Mock Get-Content { 'SeDenyRemoteInteractiveLogonRight = Guests' } -ParameterFilter { "$Path" -like '*secpol.inf' }
+            $script:mergedContent = $null
+            Mock Invoke-WBNative {
+                if ($Arguments -contains '/configure') {
+                    $cfg = $Arguments[$Arguments.IndexOf('/cfg') + 1]
+                    $script:mergedContent = Get-Content $cfg -Raw
+                }
+            }
+            Disable-WBLocalAccountRdp -Confirm:$false | Should Be $true
+            Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $FilePath -eq 'secedit.exe' -and $Arguments -contains '/configure' }
+            $script:mergedContent | Should Match 'SeDenyRemoteInteractiveLogonRight = Guests,\*S-1-5-113\s*$'
+        }
+        It 'inserts a new line when the right is not set at all' {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{} } }
+            Mock Get-Content { '[Privilege Rights]', 'SeNetworkLogonRight = *S-1-1-0' } -ParameterFilter { "$Path" -like '*secpol.inf' }
+            $script:mergedContent = $null
+            Mock Invoke-WBNative {
+                if ($Arguments -contains '/configure') {
+                    $cfg = $Arguments[$Arguments.IndexOf('/cfg') + 1]
+                    $script:mergedContent = Get-Content $cfg -Raw
+                }
+            }
+            Disable-WBLocalAccountRdp -Confirm:$false | Should Be $true
+            $script:mergedContent | Should Match 'SeDenyRemoteInteractiveLogonRight = \*S-1-5-113\s*'
+        }
+        It 'makes no change when local accounts are already denied' {
+            Mock Test-WBAdmin { $true }
+            Mock Initialize-WBDataRoot { $TestDrive }
+            Mock Invoke-WBNative { }
+            Mock Read-WBInfFile { @{ 'Privilege Rights' = @{ 'SeDenyRemoteInteractiveLogonRight' = 'Guests,*S-1-5-113' } } }
+            Disable-WBLocalAccountRdp -Confirm:$false | Should Be $false
+            Assert-MockCalled Invoke-WBNative -Times 1 -Scope It -ParameterFilter { $Arguments -contains '/export' }
+        }
+    }
 }
 
 Describe 'Audit details in the report language' {

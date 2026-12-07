@@ -19,7 +19,7 @@ function Invoke-WBOperation {
         [Parameter(Mandatory)]
         [ValidateSet('Install-WBBaseline', 'Invoke-WBCheck', 'Invoke-WBBaseline', 'Restore-WBState',
             'Enable-WBAppLocker', 'Disable-WBAppLocker', 'Get-WBAppLockerEvent', 'Get-WBAppLockerCandidate', 'Get-WBAudit',
-            'Enable-WBLocalAccountRdp')]
+            'Enable-WBLocalAccountRdp', 'Disable-WBLocalAccountRdp')]
         [string]$Name,
         [hashtable]$Parameter = @{},
         [System.Collections.Concurrent.ConcurrentQueue[string]]$ProgressQueue

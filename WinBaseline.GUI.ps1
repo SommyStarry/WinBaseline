@@ -141,7 +141,9 @@ function Update-Texts {
     $btnRestore.Text = $L.restore; $btnReport.Text = $L.report; $btnElevate.Text = $L.elevate
     $chkFailed.Text = $L.onlyFailed
     $chkUpdates.Text = $L.checkUpdates; $chkAnonymous.Text = $L.anonymous
-    $btnRdp.Text = $L.rdpFix
+    $btnRdp.Text = $L.rdpMenu
+    $miRdpEnable.Text = $L.rdpEnable; $miRdpDisable.Text = $L.rdpDisable
+    $miRdpEnable.ToolTipText = $L.hintRdpEnable; $miRdpDisable.ToolTipText = $L.hintRdpDisable
     $btnAppLocker.Text = $L.appLocker
     $miAudit.Text = $L.appLockerAudit; $miEnforce.Text = $L.appLockerEnforce
     $miEvents.Text = $L.appLockerEvents; $miRemove.Text = $L.appLockerRemove
@@ -232,13 +234,25 @@ $btnRestore.add_Click({
         Invoke-Check
     }
 })
-$btnRdp.add_Click({
-    if ((Show-Message $L.confirmRdpFix 'YesNo' 'Warning') -ne 'Yes') { return }
+$rdpMenu = New-Object System.Windows.Forms.ContextMenuStrip
+$rdpMenu.ShowItemToolTips = $true
+$miRdpEnable = $rdpMenu.Items.Add('enable')
+$miRdpDisable = $rdpMenu.Items.Add('disable')
+$miRdpEnable.add_Click({
+    if ((Show-Message $L.confirmRdpEnable 'YesNo' 'Warning') -ne 'Yes') { return }
     Invoke-Guarded {
         $changed = Invoke-Background 'Enable-WBLocalAccountRdp' @{ Confirm = $false } | Select-Object -First 1
-        Show-Message $(if ($changed) { $L.rdpFixDone } else { $L.rdpFixNone }) | Out-Null
+        Show-Message $(if ($changed) { $L.rdpEnableDone } else { $L.rdpEnableNone }) | Out-Null
     }
 })
+$miRdpDisable.add_Click({
+    if ((Show-Message $L.confirmRdpDisable 'YesNo' 'Warning') -ne 'Yes') { return }
+    Invoke-Guarded {
+        $changed = Invoke-Background 'Disable-WBLocalAccountRdp' @{ Confirm = $false } | Select-Object -First 1
+        Show-Message $(if ($changed) { $L.rdpDisableDone } else { $L.rdpDisableNone }) | Out-Null
+    }
+})
+$btnRdp.add_Click({ $rdpMenu.Show($btnRdp, 0, $btnRdp.Height) })
 $btnReport.add_Click({
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
     $dialog.Filter = 'HTML (*.html)|*.html|CSV (*.csv)|*.csv'

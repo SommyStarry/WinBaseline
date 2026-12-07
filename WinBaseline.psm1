@@ -6,4 +6,4 @@ Export-ModuleMember -Function Test-WBAdmin, Get-WBUserDesktop, Get-WBLogPath, Wr
     Get-WBBaselineSetting, Test-WBCompliance, Export-WBReport, Invoke-WBBaseline, Get-WBBackup, Get-WBBackupInfo, Compare-WBBackup, Restore-WBState,
     Get-WBAppLockerXml, Enable-WBAppLocker, Disable-WBAppLocker, Test-WBAppLockerBackup, Get-WBAppLockerEvent,
     Get-WBAppLockerCandidate, Get-WBAppLockerRule, Add-WBAppLockerRule, Remove-WBAppLockerRule, Export-WBAppLockerRule, Import-WBAppLockerRule,
-    Get-WBLocalAccountRdpDenial, Enable-WBLocalAccountRdp
+    Get-WBLocalAccountRdpDenial, Enable-WBLocalAccountRdp, Disable-WBLocalAccountRdp
