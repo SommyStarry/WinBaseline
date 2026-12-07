@@ -44,8 +44,6 @@ $btnAppLocker = New-Control Button @{ AutoSize = $true }
 $btnRdp = New-Control Button @{ AutoSize = $true }
 $btnElevate = New-Control Button @{ AutoSize = $true }
 $chkFailed = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
-$chkUpdates = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
-$chkAnonymous = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
 $lblLanguage = New-Control Label @{ AutoSize = $true; Margin = '12,8,3,3' }
 $cmbLanguage = New-Control ComboBox @{ DropDownStyle = 'DropDownList'; Width = 60 }
 
@@ -140,7 +138,6 @@ function Update-Texts {
     $btnDownload.Text = $L.download; $btnCheck.Text = $L.check; $btnApply.Text = $L.apply
     $btnRestore.Text = $L.restore; $btnReport.Text = $L.report; $btnElevate.Text = $L.elevate
     $chkFailed.Text = $L.onlyFailed
-    $chkUpdates.Text = $L.checkUpdates; $chkAnonymous.Text = $L.anonymous
     $btnRdp.Text = $L.rdpMenu
     $miRdpEnable.Text = $L.rdpEnable; $miRdpDisable.Text = $L.rdpDisable
     $miRdpEnable.ToolTipText = $L.hintRdpEnable; $miRdpDisable.ToolTipText = $L.hintRdpDisable
@@ -256,14 +253,13 @@ $btnRdp.add_Click({ $rdpMenu.Show($btnRdp, 0, $btnRdp.Height) })
 $btnReport.add_Click({
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
     $dialog.Filter = 'HTML (*.html)|*.html|CSV (*.csv)|*.csv'
-    $name = if ($chkAnonymous.Checked) { 'anonymous' } else { $env:COMPUTERNAME }
-    $dialog.FileName = "WinBaseline-$name-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    $dialog.FileName = "WinBaseline-$env:COMPUTERNAME-$(Get-Date -Format 'yyyyMMdd-HHmm')"
     $dialog.InitialDirectory = Get-WBUserDesktop
     if ($dialog.ShowDialog($form) -eq 'OK') {
         Invoke-Guarded {
             $audit = $null
-            if ([IO.Path]::GetExtension($dialog.FileName) -ne '.csv') { $audit = Invoke-Background 'Get-WBAudit' @{ CheckUpdates = $chkUpdates.Checked } | Select-Object -First 1 }
-            Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage -Audit $audit -Anonymize:$chkAnonymous.Checked
+            if ([IO.Path]::GetExtension($dialog.FileName) -ne '.csv') { $audit = Invoke-Background 'Get-WBAudit' @{ CheckUpdates = $true } | Select-Object -First 1 }
+            Export-WBReport -Result $script:Results -Path $dialog.FileName -Version ([string]$cmbBaseline.SelectedItem) -Language $script:ReportLanguage -Audit $audit
             Write-Log ($L.saved -f $dialog.FileName)
         }
     }

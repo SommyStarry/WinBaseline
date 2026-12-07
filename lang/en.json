@@ -1,5 +1,5 @@
 {
-  "appLocker": "AppLocker (optional)",
+  "appLocker": "AppLocker",
   "appLockerAudit": "Turn on audit (blocks nothing)",
   "appLockerEnforce": "Turn on enforcement",
   "appLockerEvents": "Show events from the last 7 days",
@@ -91,7 +91,5 @@
   "rdpDisableNone": "The denial was already there — nothing to change.",
   "busyClose": "Wait for the operation to finish: the window cannot be closed now.",
   "logFile": "Log: {0}",
-  "checkUpdates": "Check for outdated software (internet)",
-  "anonymous": "Report without names",
   "error": "Error"
 }
