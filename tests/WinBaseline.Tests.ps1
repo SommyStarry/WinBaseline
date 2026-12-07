@@ -579,6 +579,14 @@ Describe 'Collected AppLocker rules' {
             { ConvertTo-WBAppLockerRuleSet (& $wrap $deny) } | Should Throw
         }
     }
+    It 'writes certificate publishers the way AppLocker does and reads every signature of a program' {
+        InModuleScope WinBaseline {
+            ConvertTo-WBAppLockerPublisher 'CN="Oracle America, Inc.", O="Oracle America, Inc.", L=Redwood City, S=California, C=US' | Should Be 'O=ORACLE AMERICA, INC., L=REDWOOD CITY, S=CALIFORNIA, C=US'
+            $file = "$env:SystemRoot\explorer.exe"
+            @(Get-WBFileSigner $file) -contains (Get-AppLockerFileInformation $file).Publisher.PublisherName | Should Be $true
+            Get-WBFileSigner $env:WINBASELINE_RULETEST | Should BeNullOrEmpty
+        }
+    }
     It 'reads the file name from an AppLocker event and skips PowerShell probes' {
         InModuleScope WinBaseline {
             $event = '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><UserData><RuleAndFileData xmlns="x"><FilePath>{0}</FilePath></RuleAndFileData></UserData></Event>'

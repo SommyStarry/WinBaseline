@@ -73,7 +73,7 @@ In the window: the **AppLocker** button.
 
 1. Turn on audit mode and work as usual **under standard accounts** for a few days. Programs run by administrators match the administrators rule and are not reported.
 2. **Collect rules from events** lists what would have been blocked. Nothing is preselected: tick only what you know and trust.
-3. Signed files are allowed by publisher and product (updates keep working; for files that are part of Windows only that one program). Unsigned files, and signed ones without a product name, are allowed by hash and need a new rule after every update. Files that are already gone are listed but cannot be allowed. A single file can also be added with **Allow a program from a file**.
+3. Signed files are allowed by publisher and product, with one rule for each certificate in the file (Windows may check a different one than `Get-AppLockerFileInformation` shows) (updates keep working; for files that are part of Windows only that one program). Unsigned files, and signed ones without a product name, are allowed by hash and need a new rule after every update. Files that are already gone are listed but cannot be allowed. A single file can also be added with **Allow a program from a file**.
 4. Turn audit or blocking on again: collected rules take effect only then.
 
 **Save rules to a file** and **Load rules from a file** move them to another computer. Only publisher and hash rules that allow Everyone are accepted from a file, and whoever wrote the file decides what standard users may run: load only your own. The rules are kept in `%ProgramData%\WinBaseline\applocker-rules.xml`, also after the policy is removed.

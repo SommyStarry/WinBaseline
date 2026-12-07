@@ -339,7 +339,7 @@ function Add-RuleFromCandidate([object[]]$candidates) {
     $chosen = @(Select-Rule $L.rulesTitle $L.rulesHint $L.rulesAllow @($L.colFile, $L.colSignedBy, $L.colPath, $L.colCount) $candidates {
         param($c)
         $by = switch ($c.Kind) { 'Publisher' { "$($c.Product) | $($c.Publisher)" } 'Hash' { $L.unsigned } default { $L.unavailable } }
-        $c.Name, $by, $c.Path, $c.Count
+        $c.Name, $by, $c.Path, $(if ($c.Count) { $c.Count } else { '' })
     })
     if (-not $chosen.Count) { return }
     Invoke-Guarded {

@@ -69,6 +69,54 @@ function New-WBAppLockerRuleXml {
     "<$tag Id=`"$([guid]::NewGuid())`" Name=`"$(& $escape $Name)`" Description=`"`" UserOrGroupSid=`"S-1-1-0`" Action=`"Allow`"><Conditions>$condition</Conditions></$tag>"
 }
 
+# A certificate's publisher the way AppLocker writes it: "O=..., L=..., S=..., C=..." in capitals.
+function ConvertTo-WBAppLockerPublisher {
+    param([Parameter(Mandatory)][string]$Subject)
+    $parts = @{}
+    foreach ($m in [regex]::Matches($Subject, '(?:^|,)\s*(O|L|S|C)=("(?:[^"]|"")*"|[^,]*)')) {
+        $value = $m.Groups[2].Value
+        if ($value.StartsWith('"')) { $value = $value.Substring(1, $value.Length - 2).Replace('""', '"') }
+        $parts[$m.Groups[1].Value] = $value.Trim().ToUpperInvariant()
+    }
+    if (-not $parts.O) { return }
+    (@('O', 'L', 'S', 'C') | Where-Object { $parts[$_] } | ForEach-Object { "$_=$($parts[$_])" }) -join ', '
+}
+
+# Publishers of every signature in a program, the nested ones included. Windows may check a different one
+# than Get-AppLockerFileInformation reports: VirtualBox programs carry two Oracle certificates.
+function Get-WBFileSigner {
+    param([Parameter(Mandatory)][string]$Path)
+    Add-Type -AssemblyName System.Security
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $reader = New-Object IO.BinaryReader($stream)
+        if ($stream.Length -lt 0x40 -or $reader.ReadUInt16() -ne 0x5A4D) { return }
+        $stream.Position = 0x3C; $pe = $reader.ReadInt32()
+        if ($pe -le 0 -or $pe + 0x100 -gt $stream.Length) { return }
+        $stream.Position = $pe + 24
+        $directory = if ($reader.ReadUInt16() -eq 0x20B) { $pe + 24 + 144 } else { $pe + 24 + 128 }
+        $stream.Position = $directory
+        $offset = $reader.ReadUInt32(); $size = $reader.ReadUInt32()
+        if (-not $offset -or $size -le 8 -or $offset + $size -gt $stream.Length) { return }
+        $stream.Position = $offset + 8
+        $blob = $reader.ReadBytes([int]$size - 8)
+    } finally { $stream.Dispose() }
+
+    $pending = New-Object System.Collections.Queue
+    $pending.Enqueue($blob)
+    while ($pending.Count) {
+        $cms = New-Object Security.Cryptography.Pkcs.SignedCms
+        try { $cms.Decode([byte[]]$pending.Dequeue()) } catch { continue }
+        foreach ($signer in $cms.SignerInfos) {
+            if ($signer.Certificate) { ConvertTo-WBAppLockerPublisher $signer.Certificate.Subject }
+            foreach ($attribute in $signer.UnsignedAttributes) {
+                if ($attribute.Oid.Value -ne '1.3.6.1.4.1.311.2.4.1') { continue }
+                foreach ($value in $attribute.Values) { $pending.Enqueue($value.RawData) }
+            }
+        }
+    }
+}
+
 function Get-WBAppLockerFileCandidate {
     param([Parameter(Mandatory)][string]$Path, [int]$Count = 0)
     $candidate = [ordered]@{
@@ -84,11 +132,13 @@ function Get-WBAppLockerFileCandidate {
             # The whole product, so that updates and helper programs keep working. Windows itself is far too
             # broad a "product": there only the one program is allowed.
             $binary = if ($publisher.ProductName -like '*WINDOWS*OPERATING SYSTEM*') { $publisher.BinaryName } else { '*' }
-            $rule = @{ PublisherName = $publisher.PublisherName; ProductName = $publisher.ProductName; BinaryName = $binary }
             $title = if ($binary -eq '*') { $publisher.ProductName } else { "$($publisher.ProductName): $binary" }
-            $candidate.Xml = New-WBAppLockerRuleXml -Name $title -Publisher $rule
+            $signers = @(@($publisher.PublisherName) + @(Get-WBFileSigner $Path) | Where-Object { $_ } | Select-Object -Unique)
+            $candidate.Xml = ($signers | ForEach-Object {
+                    New-WBAppLockerRuleXml -Name $title -Publisher @{ PublisherName = $_; ProductName = $publisher.ProductName; BinaryName = $binary }
+                }) -join ''
             $candidate.Kind = 'Publisher'
-            $candidate.Publisher = $publisher.PublisherName
+            $candidate.Publisher = $signers -join '; '
             $candidate.Product = $title
         } elseif ($info.Hash) {
             $hash = @($info.Hash)[0]
@@ -129,9 +179,11 @@ function Get-WBAppLockerCandidate {
         Get-WBAppLockerEventFile -Days $Days | Group-Object | ForEach-Object { Get-WBAppLockerFileCandidate -Path $_.Name -Count $_.Count }
     }
     $known = @(Get-WBAppLockerRule | ForEach-Object { "$($_.Collection)|$($_.Key)" })
+    # A candidate may hold several rules (one per signature); it is known when all of them are.
+    $keys = { param($c) @(([xml]"<r>$($c.Xml)</r>").DocumentElement.ChildNodes | ForEach-Object { "$($c.Collection)|$(Get-WBAppLockerRuleKey $_)" }) }
     # Several files of one product need only one rule.
-    $files | Group-Object { if ($_.Xml) { "$($_.Collection)|$(Get-WBAppLockerRuleKey ([xml]$_.Xml).DocumentElement)" } else { "none|$($_.Path)" } } |
-        Where-Object { $known -notcontains $_.Name } |
+    $files | Group-Object { if ($_.Xml) { (& $keys $_) -join '&' } else { "none|$($_.Path)" } } |
+        Where-Object { $_.Name -like 'none|*' -or @(($_.Name -split '&') | Where-Object { $known -notcontains $_ }).Count } |
         ForEach-Object {
             $first = $_.Group[0]
             $first.Count = ($_.Group | Measure-Object Count -Sum).Sum
