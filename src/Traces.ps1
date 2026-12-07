@@ -190,7 +190,7 @@ function Get-WBTraceFinding {
                 "[$result] $($t.TaskPath)$($t.TaskName) [$($t.Principal.UserId)$($t.Principal.GroupId)]: $line"
             }
         }
-        New-WBFinding 'tasks' $status $notes
+        New-WBFinding 'tasks' $status $(if (@($notes).Count) { $notes } else { 'No unusual tasks' })
     }
 
     Invoke-WBAuditCheck 'unsigned' {
@@ -241,6 +241,6 @@ function Get-WBTraceFinding {
         $status = 'OK'
         if ($found.Count) { $status = 'Info' }
         if (@($found | Where-Object { $indicator.sysinternalsSensitive -contains $_.Tool }).Count) { $status = 'Warning' }
-        New-WBFinding 'sysinternals' $status ($found | ForEach-Object Text)
+        New-WBFinding 'sysinternals' $status $(if ($found.Count) { $found | ForEach-Object Text } else { 'No traces found' })
     }
 }

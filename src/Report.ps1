@@ -97,6 +97,24 @@ function ConvertTo-WBReportHtml {
     ) -join "`n"
 }
 
+# Findings keep English details (reports in different languages stay comparable); they are translated when shown.
+function ConvertTo-WBLocalText {
+    param([string]$Text, [object[]]$Phrase, $Word)
+    foreach ($p in $Phrase) {
+        $m = [regex]::Match($Text, $p.p)
+        if (-not $m.Success) { continue }
+        $out = $p.t
+        # Highest number first, so that {1} does not touch {10}.
+        for ($i = $m.Groups.Count - 1; $i -ge 1; $i--) {
+            $value = $m.Groups[$i].Value
+            if ($Word -and $Word.PSObject.Properties[$value]) { $value = $Word.$value }
+            $out = $out.Replace("{$i}", $value)
+        }
+        return $out
+    }
+    $Text
+}
+
 # Findings (problems first) and inventory.
 function ConvertTo-WBAuditHtml {
     param([Parameter(Mandatory)]$Audit, [string]$Language)
@@ -117,7 +135,8 @@ function ConvertTo-WBAuditHtml {
         if (-not $items.Count) { continue }
         $rows = foreach ($f in $items) {
             $check = $audit_.checks.($f.Id)
-            $found = (@($f.Detail) | Where-Object { $_ } | ForEach-Object { & $e $_ }) -join '<br>'
+            $found = (@($f.Detail) | Where-Object { $_ } | ForEach-Object { & $e (ConvertTo-WBLocalText $_ @($audit_.phrases) $audit_.words) }) -join '<br>'
+            if (-not $found) { $found = '&mdash;' }
             $advice = if ($status -in 'Problem', 'Warning') { "<td>$($check[1])</td><td>$($check[2])</td>" } else { '' }
             "<tr class='$status'><td><b>$($check[0])</b></td><td>$found</td>$advice</tr>"
         }

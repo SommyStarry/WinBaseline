@@ -59,12 +59,13 @@ function Get-WBSecurityFinding {
 
     Invoke-WBAuditCheck 'secureboot' {
         & $needAdmin
-        if (Confirm-SecureBootUEFI) { New-WBFinding 'secureboot' 'OK' } else { New-WBFinding 'secureboot' 'Problem' }
+        if (Confirm-SecureBootUEFI) { New-WBFinding 'secureboot' 'OK' 'Secure Boot: on' } else { New-WBFinding 'secureboot' 'Problem' 'Secure Boot: off' }
     }
     Invoke-WBAuditCheck 'secureboot2023' {
         & $needAdmin
         $db = [Text.Encoding]::ASCII.GetString((Get-SecureBootUEFI -Name db).Bytes)
-        New-WBFinding 'secureboot2023' $(if ($db.Contains('Windows UEFI CA 2023')) { 'OK' } else { 'Warning' })
+        $present = $db.Contains('Windows UEFI CA 2023')
+        New-WBFinding 'secureboot2023' $(if ($present) { 'OK' } else { 'Warning' }) "Windows UEFI CA 2023 in the Secure Boot database: $(if ($present) { 'yes' } else { 'no' })"
     }
     Invoke-WBAuditCheck 'tpm' {
         & $needAdmin
@@ -102,7 +103,7 @@ function Get-WBSecurityFinding {
             }
         }
         $status = if (@($all | Where-Object Risky).Count) { 'Problem' } elseif (@($all).Count) { 'Warning' } else { 'OK' }
-        New-WBFinding 'exclusions' $status ($all | ForEach-Object Text)
+        New-WBFinding 'exclusions' $status $(if (@($all).Count) { $all | ForEach-Object Text } else { 'No exclusions' })
     }
     Invoke-WBAuditCheck 'admins' {
         $members = @(Get-LocalGroupMember -SID 'S-1-5-32-544')
@@ -115,19 +116,20 @@ function Get-WBSecurityFinding {
     }
     Invoke-WBAuditCheck 'accounts' {
         $limit = (Get-Date).AddDays(-90)
-        $notes = foreach ($u in Get-LocalUser | Where-Object Enabled) {
+        $enabled = @(Get-LocalUser | Where-Object Enabled)
+        $notes = foreach ($u in $enabled) {
             if (-not $u.PasswordRequired) { "$($u.Name): password not required" }
             if (-not $u.PasswordExpires) { "$($u.Name): password never expires" }
             if ($u.LastLogon -and $u.LastLogon -lt $limit) { "$($u.Name): last sign-in $($u.LastLogon.ToString('yyyy-MM-dd'))" }
         }
-        New-WBFinding 'accounts' $(if (@($notes).Count) { 'Warning' } else { 'OK' }) $notes
+        New-WBFinding 'accounts' $(if (@($notes).Count) { 'Warning' } else { 'OK' }) (@("Enabled accounts: $($enabled.Count)") + @($notes))
     }
     Invoke-WBAuditCheck 'laps' {
         $where = @(
             'SOFTWARE\Microsoft\Policies\LAPS', 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS' |
-                Where-Object { (Get-WBRegistryData $_ 'BackupDirectory') -in 1, 2 })
+                Where-Object { (Get-WBRegistryData $_ 'BackupDirectory') -in 1, 2 } | ForEach-Object { "Windows LAPS policy: $_" })
         if ((Get-WBRegistryData 'SOFTWARE\Policies\Microsoft Services\AdmPwd' 'AdmPwdEnabled') -eq 1) { $where += 'Legacy Microsoft LAPS' }
-        New-WBFinding 'laps' $(if ($where.Count) { 'OK' } else { 'Warning' }) $where
+        New-WBFinding 'laps' $(if ($where.Count) { 'OK' } else { 'Warning' }) $(if ($where.Count) { $where } else { 'No LAPS policy found' })
     }
     Invoke-WBAuditCheck 'autologon' {
         $key = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
@@ -161,14 +163,14 @@ function Get-WBSecurityFinding {
         New-WBFinding 'updates' (Get-WBPatchStatus $days) "$($last.HotFixID): $($last.InstalledOn.ToString('yyyy-MM-dd')), days ago: $days"
     }
     Invoke-WBAuditCheck 'reboot' {
-        $pending = @('SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
-            'SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' |
-            Where-Object { Test-Path "HKLM:\$_" })
-        New-WBFinding 'reboot' $(if ($pending.Count) { 'Warning' } else { 'OK' })
+        $pending = @(@{ 'Component Based Servicing' = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+                'Windows Update' = 'SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' }.GetEnumerator() |
+            Where-Object { Test-Path "HKLM:\$($_.Value)" } | ForEach-Object { "Restart requested by: $($_.Key)" })
+        New-WBFinding 'reboot' $(if ($pending.Count) { 'Warning' } else { 'OK' }) $(if ($pending.Count) { $pending } else { 'No restart pending' })
     }
     Invoke-WBAuditCheck 'uac' {
         $on = (Get-WBRegistryData 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA') -ne 0
-        New-WBFinding 'uac' $(if ($on) { 'OK' } else { 'Problem' })
+        New-WBFinding 'uac' $(if ($on) { 'OK' } else { 'Problem' }) "UAC: $(if ($on) { 'on' } else { 'off' })"
     }
     Invoke-WBAuditCheck 'rdp' {
         $key = 'SYSTEM\CurrentControlSet\Control\Terminal Server'
@@ -206,7 +208,7 @@ function Get-WBSecurityFinding {
     }
     Invoke-WBAuditCheck 'shares' {
         $shares = @(Get-SmbShare | Where-Object { -not $_.Special })
-        New-WBFinding 'shares' $(if ($shares.Count) { 'Warning' } else { 'OK' }) ($shares | ForEach-Object { "$($_.Name): $($_.Path)" })
+        New-WBFinding 'shares' $(if ($shares.Count) { 'Warning' } else { 'OK' }) $(if ($shares.Count) { $shares | ForEach-Object { "$($_.Name): $($_.Path)" } } else { 'No shared folders' })
     }
 }
 

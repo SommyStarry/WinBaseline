@@ -595,3 +595,35 @@ Describe 'Collected AppLocker rules' {
         }
     }
 }
+
+Describe 'Audit details in the report language' {
+    It 'translates details and leaves unknown text as it is' {
+        InModuleScope WinBaseline {
+            $uk = (Get-Content (Join-Path $script:ModuleRoot 'data\audit.json') -Raw -Encoding UTF8 | ConvertFrom-Json).uk
+            $t = { param($text) ConvertTo-WBLocalText $text @($uk.phrases) $uk.words }
+            & $t 'Secure Boot: on' | Should Be 'Secure Boot: увімкнено'
+            & $t 'C: protection: Off, volume: FullyEncrypted' | Should Be 'Диск C: захист вимкнено, том: повністю зашифровано'
+            & $t 'Exe: 6 rule(s), Enabled' | Should Be 'Exe: правил 6, примусово'
+            & $t 'something new' | Should Be 'something new'
+        }
+    }
+    It 'has a detail for every passed check and a translation for each of them' {
+        InModuleScope WinBaseline {
+            $ru = (Get-Content (Join-Path $script:ModuleRoot 'data\audit.json') -Raw -Encoding UTF8 | ConvertFrom-Json).ru
+            foreach ($line in 'Secure Boot: on', 'Windows UEFI CA 2023 in the Secure Boot database: yes', 'Enabled accounts: 2', 'No LAPS policy found',
+                'No restart pending', 'UAC: on', 'No shared folders', 'No exclusions', 'No unusual tasks', 'No traces found') {
+                ConvertTo-WBLocalText $line @($ru.phrases) $ru.words | Should Not Be $line
+            }
+        }
+    }
+    It 'keeps summary lines when names are removed' {
+        InModuleScope WinBaseline {
+            $audit = [pscustomobject]@{ Elevated = $true; Inventory = [ordered]@{}; Software = @()
+                Findings = @([pscustomobject]@{ Id = 'accounts'; Status = 'Warning'; Detail = @('Enabled accounts: 2', 'bob: password never expires') }
+                    [pscustomobject]@{ Id = 'shares'; Status = 'OK'; Detail = @('No shared folders') }) }
+            $safe = Protect-WBReportData -Result @() -Audit $audit -Name @{}
+            $safe.Audit.Findings[0].Detail -join '|' | Should Be 'Enabled accounts: 2|Entries: 1'
+            $safe.Audit.Findings[1].Detail -join '|' | Should Be 'No shared folders'
+        }
+    }
+}

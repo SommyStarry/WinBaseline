@@ -43,7 +43,12 @@ function Protect-WBReportData {
         $findings = foreach ($f in $Audit.Findings) {
             $detail = @($f.Detail)
             # These lists consist of names, so only their size is kept.
-            if ($f.Id -in 'admins', 'accounts', 'shares', 'exclusions' -and $f.Status -ne 'Unknown') { $detail = @("Entries: $(@($detail | Where-Object { $_ }).Count)") }
+            if ($f.Id -in 'admins', 'accounts', 'shares', 'exclusions' -and $f.Status -ne 'Unknown') {
+                # Summary lines carry no names and stay.
+                $summary = '^(Enabled accounts: \d+|No exclusions|No shared folders)$'
+                $names = @($detail | Where-Object { $_ -and $_ -notmatch $summary })
+                $detail = @($detail | Where-Object { $_ -match $summary }) + @(if ($names.Count -or -not @($detail | Where-Object { $_ -match $summary }).Count) { "Entries: $($names.Count)" })
+            }
             else { $detail = @($detail | ForEach-Object { (Hide-WBText $_ $Name) -replace '^KMS server: .*', 'KMS server: <hidden>' }) }
             [pscustomobject]@{ Id = $f.Id; Status = $f.Status; Detail = $detail }
         }
