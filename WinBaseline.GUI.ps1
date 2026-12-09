@@ -42,6 +42,7 @@ $btnRestore = New-Control Button @{ AutoSize = $true }
 $btnReport = New-Control Button @{ AutoSize = $true }
 $btnAppLocker = New-Control Button @{ AutoSize = $true }
 $btnRdp = New-Control Button @{ AutoSize = $true }
+$btnWindowsUpdate = New-Control Button @{ AutoSize = $true }
 $btnElevate = New-Control Button @{ AutoSize = $true }
 $chkFailed = New-Control CheckBox @{ AutoSize = $true; Margin = '12,6,3,3' }
 $lblLanguage = New-Control Label @{ AutoSize = $true; Margin = '12,8,3,3' }
@@ -71,6 +72,7 @@ $bar = New-Object System.Windows.Forms.ProgressBar
 $bar.Dock = 'Bottom'; $bar.Height = 6; $bar.Style = 'Marquee'; $bar.MarqueeAnimationSpeed = 30; $bar.Visible = $false
 
 $form.Controls.AddRange(@($grid, $bar, $summary, $log, $top))
+$tips = New-Object System.Windows.Forms.ToolTip
 $script:Busy = $false
 $script:LogPath = Get-WBLogPath
 
@@ -141,6 +143,8 @@ function Update-Texts {
     $btnRdp.Text = $L.rdpMenu
     $miRdpEnable.Text = $L.rdpEnable; $miRdpDisable.Text = $L.rdpDisable
     $miRdpEnable.ToolTipText = $L.hintRdpEnable; $miRdpDisable.ToolTipText = $L.hintRdpDisable
+    $btnWindowsUpdate.Text = $L.windowsUpdate
+    $tips.SetToolTip($btnWindowsUpdate, $L.hintWindowsUpdate)
     $btnAppLocker.Text = $L.appLocker
     $miAudit.Text = $L.appLockerAudit; $miEnforce.Text = $L.appLockerEnforce
     $miEvents.Text = $L.appLockerEvents; $miRemove.Text = $L.appLockerRemove
@@ -153,7 +157,7 @@ function Update-Texts {
     foreach ($c in $columns) { $grid.Columns[$c].HeaderText = $L."col$c" }
     $admin = Test-WBAdmin
     $btnElevate.Visible = -not $admin
-    $btnApply.Enabled = $admin; $btnRestore.Enabled = $admin; $btnRdp.Enabled = $admin
+    $btnApply.Enabled = $admin; $btnRestore.Enabled = $admin; $btnRdp.Enabled = $admin; $btnWindowsUpdate.Enabled = $admin
     $summary.Text = if ($admin) { $L.ready } else { $L.notAdmin }
     Update-Grid
 }
@@ -250,6 +254,33 @@ $miRdpDisable.add_Click({
     }
 })
 $btnRdp.add_Click({ $rdpMenu.Show($btnRdp, 0, $btnRdp.Height) })
+# Windows reports the combined size of every architecture/language/delta variant it could offer, which for a
+# cumulative update can be tens of GB even though the agent only ever downloads the one variant this computer
+# needs; shown in GB once it is past a point where MB stops being a readable unit.
+function Format-WBUpdateSize([double]$mb) {
+    if ($mb -ge 1024) { '{0:N1} {1}' -f ($mb / 1024), $L.gb } else { '{0} {1}' -f $mb, $L.mb }
+}
+$btnWindowsUpdate.add_Click({
+    $script:FoundUpdates = $null
+    Invoke-Guarded { $script:FoundUpdates = @(Invoke-Background 'Get-WBWindowsUpdate') }
+    if ($null -eq $script:FoundUpdates) { return }
+    if (-not $script:FoundUpdates.Count) { Show-Message $L.noUpdates | Out-Null; return }
+    $chosen = @(Select-Rule $L.updatesTitle $L.updatesHint $L.updatesInstall @($L.colTitle, $L.colKb, $L.colSizeMb, $L.colReboot) $script:FoundUpdates {
+        param($u)
+        $u.Title, $u.Kb, (Format-WBUpdateSize $u.SizeMB), $(if ($u.RebootRequired) { $L.rebootMark } else { '' })
+    })
+    if (-not $chosen.Count) { return }
+    $totalMb = [math]::Round(($chosen | Measure-Object -Property SizeMB -Sum).Sum, 1)
+    if ((Show-Message ($L.confirmInstallUpdates -f $chosen.Count, (Format-WBUpdateSize $totalMb)) 'YesNo' 'Warning') -ne 'Yes') { return }
+    Invoke-Guarded {
+        $outcome = Invoke-Background 'Install-WBWindowsUpdate' @{ Update = $chosen; Confirm = $false } | Select-Object -First 1
+        foreach ($r in $outcome.Result) { Write-Log "$($r.Title): $($r.ResultCode)" }
+        $ok = @($outcome.Result | Where-Object ResultCode -eq 'Succeeded').Count
+        $message = $L.updatesDone -f $ok, $outcome.Result.Count
+        if ($outcome.RebootRequired) { $message = "$message`n`n$($L.reboot)" }
+        Show-Message $message | Out-Null
+    }
+})
 $btnReport.add_Click({
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
     $dialog.Filter = 'HTML (*.html)|*.html|CSV (*.csv)|*.csv'

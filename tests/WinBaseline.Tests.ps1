@@ -746,6 +746,130 @@ InModuleScope WinBaseline {
             $denyLines[0].Trim() | Should Be 'SeDenyRemoteInteractiveLogonRight = *S-1-5-113'
         }
     }
+
+    Describe 'Get-WBWindowsUpdate' {
+        It 'maps the COM search result into plain records' {
+            $kb = New-Object System.Collections.ArrayList
+            [void]$kb.Add('5040442')
+            $update = [pscustomobject]@{
+                Identity             = [pscustomobject]@{ UpdateID = 'guid-1'; RevisionNumber = 201 }
+                Title                = '2026-12 Cumulative Update for Windows 11'
+                KBArticleIDs         = $kb
+                MaxDownloadSize      = 2097152
+                InstallationBehavior = [pscustomobject]@{ RebootBehavior = 1 }
+            }
+            $searchResult = [pscustomobject]@{ Updates = @($update) }
+            $searcher = New-Object PSObject
+            Add-Member -InputObject $searcher -MemberType ScriptMethod -Name Search -Value { param($c) $searchResult }
+            $session = New-Object PSObject
+            Add-Member -InputObject $session -MemberType ScriptMethod -Name CreateUpdateSearcher -Value { $searcher }
+            Mock New-WBComObject { $session } -ParameterFilter { $Name -eq 'Microsoft.Update.Session' }
+
+            $result = @(Get-WBWindowsUpdate)
+            $result.Count | Should Be 1
+            $result[0].UpdateID | Should Be 'guid-1'
+            $result[0].RevisionNumber | Should Be 201
+            $result[0].Kb | Should Be 'KB5040442'
+            $result[0].SizeMB | Should Be 2
+            $result[0].RebootRequired | Should Be $true
+        }
+    }
+
+    Describe 'Install-WBWindowsUpdate' {
+        It 'requires administrator rights' {
+            Mock Test-WBAdmin { $false }
+            $one = @([pscustomobject]@{ UpdateID = 'x'; RevisionNumber = 1; Title = 'x' })
+            { Install-WBWindowsUpdate -Update $one -Confirm:$false } | Should Throw 'Administrator'
+        }
+        It 'matches by UpdateID and revision, accepts the EULA, skips failed downloads, and reports each result' {
+            Mock Test-WBAdmin { $true }
+            $ok = [pscustomobject]@{
+                Identity     = [pscustomobject]@{ UpdateID = 'id-ok'; RevisionNumber = 5 }
+                Title        = 'Update that installs fine'
+                EulaAccepted = $true
+                IsDownloaded = $true
+            }
+            $failed = [pscustomobject]@{
+                Identity     = [pscustomobject]@{ UpdateID = 'id-fail'; RevisionNumber = 1 }
+                Title        = 'Update whose download fails'
+                EulaAccepted = $false
+                IsDownloaded = $false
+            }
+            Add-Member -InputObject $failed -MemberType ScriptMethod -Name AcceptEula -Value { $this.EulaAccepted = $true }
+            $notWanted = [pscustomobject]@{
+                Identity     = [pscustomobject]@{ UpdateID = 'id-other'; RevisionNumber = 1 }
+                Title        = 'Not selected'
+                EulaAccepted = $true
+                IsDownloaded = $true
+            }
+            $searchResult = [pscustomobject]@{ Updates = @($ok, $failed, $notWanted) }
+            $searcher = New-Object PSObject
+            Add-Member -InputObject $searcher -MemberType ScriptMethod -Name Search -Value { param($c) $searchResult }
+
+            $script:installedTitles = $null
+            $installResult = New-Object PSObject
+            Add-Member -InputObject $installResult -MemberType NoteProperty -Name RebootRequired -Value $true
+            Add-Member -InputObject $installResult -MemberType ScriptMethod -Name GetUpdateResult -Value { param($i) [pscustomobject]@{ ResultCode = 2 } }
+
+            $downloader = New-Object PSObject
+            Add-Member -InputObject $downloader -MemberType NoteProperty -Name Updates -Value $null
+            Add-Member -InputObject $downloader -MemberType ScriptMethod -Name Download -Value { }
+
+            $installer = New-Object PSObject
+            Add-Member -InputObject $installer -MemberType NoteProperty -Name Updates -Value $null
+            Add-Member -InputObject $installer -MemberType ScriptMethod -Name Install -Value {
+                $script:installedTitles = @($this.Updates | ForEach-Object { $_.Title })
+                $installResult
+            }
+
+            $session = New-Object PSObject
+            Add-Member -InputObject $session -MemberType ScriptMethod -Name CreateUpdateSearcher -Value { $searcher }
+            Add-Member -InputObject $session -MemberType ScriptMethod -Name CreateUpdateDownloader -Value { $downloader }
+            Add-Member -InputObject $session -MemberType ScriptMethod -Name CreateUpdateInstaller -Value { $installer }
+
+            Mock New-WBComObject {
+                if ($Name -eq 'Microsoft.Update.Session') { $session } else { New-Object System.Collections.ArrayList }
+            }
+
+            $selected = @(
+                [pscustomobject]@{ UpdateID = 'id-ok'; RevisionNumber = 5; Title = 'Update that installs fine' }
+                [pscustomobject]@{ UpdateID = 'id-fail'; RevisionNumber = 1; Title = 'Update whose download fails' }
+            )
+            $outcome = Install-WBWindowsUpdate -Update $selected -Confirm:$false
+
+            $outcome.RebootRequired | Should Be $true
+            $outcome.Result.Count | Should Be 2
+            ($outcome.Result | Where-Object Title -eq 'Update that installs fine').ResultCode | Should Be 'Succeeded'
+            ($outcome.Result | Where-Object Title -eq 'Update whose download fails').ResultCode | Should Be 'DownloadFailed'
+            $failed.EulaAccepted | Should Be $true
+            $script:installedTitles.Count | Should Be 1
+            $script:installedTitles | Should Be 'Update that installs fine'
+        }
+        It 'does nothing when none of the selected updates are found again' {
+            Mock Test-WBAdmin { $true }
+            $searchResult = [pscustomobject]@{ Updates = @() }
+            $searcher = New-Object PSObject
+            Add-Member -InputObject $searcher -MemberType ScriptMethod -Name Search -Value { param($c) $searchResult }
+            $session = New-Object PSObject
+            Add-Member -InputObject $session -MemberType ScriptMethod -Name CreateUpdateSearcher -Value { $searcher }
+            Mock New-WBComObject {
+                if ($Name -eq 'Microsoft.Update.Session') { $session } else { New-Object System.Collections.ArrayList }
+            }
+            $outcome = Install-WBWindowsUpdate -Update @([pscustomobject]@{ UpdateID = 'missing'; RevisionNumber = 1; Title = 'x' }) -Confirm:$false
+            $outcome.Result.Count | Should Be 0
+            $outcome.RebootRequired | Should Be $false
+        }
+    }
+
+    Describe 'ConvertFrom-WBUpdateResultCode' {
+        It 'translates the known OperationResultCode values and falls back to NotStarted' {
+            ConvertFrom-WBUpdateResultCode 2 | Should Be 'Succeeded'
+            ConvertFrom-WBUpdateResultCode 3 | Should Be 'SucceededWithErrors'
+            ConvertFrom-WBUpdateResultCode 4 | Should Be 'Failed'
+            ConvertFrom-WBUpdateResultCode 5 | Should Be 'Aborted'
+            ConvertFrom-WBUpdateResultCode 0 | Should Be 'NotStarted'
+        }
+    }
 }
 
 Describe 'Audit details in the report language' {

@@ -38,6 +38,7 @@ Nothing is installed. Use a fresh copy for each audit.
 - **Restore point first**: Apply creates a Windows System Restore point (storage limit 10 GB) and stops before applying anything if that fails. It is a fallback for when Restore is not enough: run `rstrui.exe`, also available from the recovery environment. A smaller existing limit is raised and a larger one lowered, which can delete older points.
 - **Restore**: returns to a state saved before Apply, not to "Windows defaults". The window lists the backups and preselects the original (the oldest one not yet rolled back).
 - **Verified restore**: Restore then compares registry values, security policy, user rights, audit policy, policy folders and templates with the backup and reports every difference. `Compare-WBBackup -BackupPath <folder>` repeats the check, for example after the reboot.
+- **Windows updates** (`Get-WBWindowsUpdate`, `Install-WBWindowsUpdate`; not part of the Microsoft baseline): searches Windows Update, lists what is available with its size and whether a restart is needed, and downloads and installs the ones ticked, all without leaving the window. The size shown is the maximum Windows reports for the package, which for cumulative updates can be far more than what is actually downloaded. Administrator rights are required.
 
 ## Usage
 
